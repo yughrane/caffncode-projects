@@ -32,6 +32,7 @@ test('a host shares files, a guest downloads them, and closing deletes the room'
   await expect(page.locator('#screen-room')).toHaveClass(/active/);
   await expect(page.locator('#size-pill')).toHaveText('Max 10 MB');
   const code = await page.locator('#display-code').textContent();
+  expect(storage.rpc.clipdrop_get_room({ p_code: code })).toMatchObject({ max_size: '10mb', expiry: 'close' });
 
   const hostileName = "x');alert(1);('.txt";
   await page.evaluate((name) => handleFiles([
