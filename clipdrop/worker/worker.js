@@ -4,6 +4,7 @@
 //   PUT    /rooms/{code}/{file}   the room's host (X-Host-Token)
 //   DELETE /rooms/{code}[/{file}] the room's host, or a signed-in admin
 //   PUT    /admins/{user}/{file}  that signed-in user, or an admin; never overwrites
+//   DELETE /admins/{user}        an admin: removes that person's photos
 //   POST   /mail-attachments      a signed-in user with a mailbox; returns { url }
 //   GET    /mail-attachments/...  anyone with the unguessable link, for 7 days
 //
@@ -161,6 +162,15 @@ async function handlePhoto(request, env, owner, file) {
   return json({ success: true });
 }
 
+// Called when an account is deleted, because photos are public to anyone with their address.
+async function deletePhotos(request, env, owner) {
+  if (request.method !== 'DELETE') throw new HttpError(405, 'Method not allowed');
+  if (!isAdmin(await requireProfile(request, env))) throw new HttpError(403, 'Admins only');
+  if (!/^[a-z0-9._-]+$/.test(owner)) throw new HttpError(400, 'Invalid username');
+  await deletePrefix(env.ASSETS, `admins/${owner}/`);
+  return json({ success: true });
+}
+
 async function handleAttachment(request, env, url) {
   const profile = await requireProfile(request, env);
   if (!profile.mailbox && !isAdmin(profile)) throw new HttpError(403, 'No mailbox assigned');
@@ -180,6 +190,7 @@ async function route(request, env) {
   if (rest.length) throw new HttpError(404, 'Not found');
   if (area === 'rooms' && a) return handleRoom(request, env, decode(a), b);
   if (area === 'admins' && a && b) return handlePhoto(request, env, a, b);
+  if (area === 'admins' && a && b === undefined) return deletePhotos(request, env, a);
   if (area === 'mail-attachments') {
     if (request.method === 'POST' && !a) return handleAttachment(request, env, url);
     if (request.method === 'GET' && a && b) return serve(env.CLIPDROP, `mail-attachments/${a}/${b}`);

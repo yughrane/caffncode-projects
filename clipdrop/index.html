@@ -4,15 +4,11 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>ClipDrop · CaffnCode</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"/>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>"/>
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>"/>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@600;700;800;900&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="/fonts/fonts.css"/>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@600;700;800;900&display=swap');
-
     *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
     html{scroll-behavior:smooth}
 
@@ -315,6 +311,8 @@ footer a:hover { text-decoration: underline; }
     </div>
   </div>
 
+  <p style="font-size:0.72rem;line-height:1.6;color:var(--mocha);margin-bottom:0.8rem">Anyone with the room code can download these files. They are deleted after the room expires. <a href="https://caffncode.com/privacy" target="_blank" rel="noopener" style="color:var(--caramel)">Privacy notice</a></p>
+
   <div id="create-error" class="error-box"></div>
 
   <div class="btn-row">
@@ -423,6 +421,8 @@ footer a:hover { text-decoration: underline; }
     <a href="https://caffncode.com">Yug Rane</a>
     ·
     <a href="https://projects.caffncode.com">← All Projects</a>
+    ·
+    <a href="https://caffncode.com/privacy">Privacy</a>
   </p>
 </footer>
 <script>
