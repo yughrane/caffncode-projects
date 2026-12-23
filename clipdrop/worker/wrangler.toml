@@ -1,0 +1,23 @@
+name = "clipdrop-r2"
+main = "worker.js"
+compatibility_date = "2026-11-19"
+workers_dev = true
+
+[triggers]
+crons = ["17 * * * *"]
+
+[vars]
+SUPABASE_URL = "https://qjcnqslvoseyaabjjvkn.supabase.co"
+# Publishable key: already public in every page, and limited by the database's access rules.
+SUPABASE_KEY = "sb_publishable_01TSfCXJMwGFVt2PxJQvSA_n8eL2zn7"
+
+[[r2_buckets]]
+binding = "CLIPDROP"
+bucket_name = "clipdrop-caffncode"
+
+[[r2_buckets]]
+binding = "ASSETS"
+bucket_name = "caffncode-assets"
+
+[observability]
+enabled = true

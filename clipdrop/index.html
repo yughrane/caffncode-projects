@@ -435,27 +435,6 @@ const SUPABASE_KEY = 'sb_publishable_01TSfCXJMwGFVt2PxJQvSA_n8eL2zn7';
 const R2_WORKER    = 'https://clipdrop-r2.yug-rane.workers.dev';
 const sb           = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-function generateCode() {
-  let code = '';
-  for (let i = 0; i < 4; i++) code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-  code += '-';
-  for (let i = 0; i < 4; i++) code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-  return code;
-}
-
-function getExpirySeconds(expiry) {
-  const map = {
-    '10m': 10 * 60,
-    '30m': 30 * 60,
-    '1h':  60 * 60,
-    '6h':  6 * 60 * 60,
-    '24h': 24 * 60 * 60,
-    'close': 24 * 60 * 60,
-  };
-  return map[expiry] || 30 * 60;
-}
-
 /* ══════════════════════════════════
    STATE
 ══════════════════════════════════ */
@@ -465,7 +444,7 @@ const state = {
   roomCode: '',
   files:    [],       // { fileName, fileSize, fileType, s3Key, progress }
   guestRoom: null,    // full room object from API
-  hostIp:   null,     // IP of the host who created the room
+  hostToken: '',      // proves this browser created the room
   timerInterval: null,
 };
 
@@ -534,26 +513,21 @@ async function createRoom(){
   btn.innerHTML = '<span class="spinner"></span> Brewing…';
 
   try {
-    const roomCode = generateCode();
-    const expirySecs = getExpirySeconds(state.expiry);
-    const expiresAt = Math.floor(Date.now() / 1000) + expirySecs;
-    const expiresAtIso = new Date(expiresAt * 1000).toISOString();
     const roomName = document.getElementById('room-name-input').value.trim();
 
-    const { error } = await sb.from('clipdrop_rooms').insert([{
-      room_code: roomCode,
-      room_name: roomName,
-      expiry: state.expiry,
-      max_size: state.maxSize,
-      files: [],
-      expires_at: expiresAtIso
-    }]);
+    const { data: room, error } = await sb.rpc('clipdrop_create_room', {
+      p_name: roomName,
+      p_expiry: state.expiry,
+      p_max_size: state.maxSize
+    });
 
     if (error) throw error;
 
-    state.roomCode  = roomCode;
+    const expiresAt = Math.floor(new Date(room.expires_at).getTime() / 1000);
+    state.roomCode  = room.room_code;
     state.files     = [];
     state.expiresAt = expiresAt;
+    setHostToken(room.room_code, room.host_token);
 
     document.getElementById('display-code').textContent = state.roomCode;
     document.getElementById('expiry-pill').textContent  = 'Expires in ' + EXPIRY_LABELS[state.expiry];
@@ -566,7 +540,6 @@ async function createRoom(){
     startTimer(expiresAt, 'expiry-pill');
 
     // Show host portal button for the room creator
-    setHostToken(state.roomCode);
     const hostBtn = document.getElementById('host-portal-btn');
     if(hostBtn) hostBtn.style.display = 'inline-flex';
 
@@ -609,16 +582,10 @@ async function fetchAndJoin(code){
   if(errBox) errBox.classList.remove('show');
 
   try {
-    const { data: room, error } = await sb.from('clipdrop_rooms')
-      .select('*')
-      .eq('room_code', code)
-      .maybeSingle();
+    const { data: room, error } = await sb.rpc('clipdrop_get_room', { p_code: code });
 
     if (error) throw error;
     if (!room) throw new Error('Room not found or expired');
-
-    const nowIso = new Date().toISOString();
-    if (room.expires_at < nowIso) throw new Error('Room has expired');
 
     const expiresAtUnix = Math.floor(new Date(room.expires_at).getTime() / 1000);
 
@@ -652,20 +619,19 @@ async function fetchAndJoin(code){
 /* ══════════════════════════════════
    HOST PORTAL ACCESS
 ══════════════════════════════════ */
-// Store host access token when room is created
-function setHostToken(roomCode) {
-  const token = 'host_' + roomCode + '_' + Math.random().toString(36).substr(2, 9);
-  localStorage.setItem('clipdrop_host_' + roomCode, token);
-  return token;
+// The server hands out this token once, when the room is created.
+function setHostToken(roomCode, token) {
+  state.hostToken = token;
+  try { localStorage.setItem('clipdrop_host_' + roomCode, token); } catch {}
 }
 
-function isHostOfRoom(roomCode) {
-  return localStorage.getItem('clipdrop_host_' + roomCode) ? true : false;
+function getHostToken(roomCode) {
+  try { return localStorage.getItem('clipdrop_host_' + roomCode) || ''; } catch { return ''; }
 }
 
 function showHostControls(roomCode) {
   // Show host button on guest screen if they have host token for this room
-  if(isHostOfRoom(roomCode)) {
+  if(getHostToken(roomCode)) {
     const hostBtn = document.getElementById('guest-host-portal-btn');
     if(hostBtn) {
       hostBtn.style.display = 'inline-flex';
@@ -685,7 +651,7 @@ function openHostPortal() {
     state.roomCode = roomCode;
     state.files = state.guestRoom.files || [];
     state.expiresAt = state.guestRoom.expiresAt;
-    setHostToken(roomCode);  // Mark as host for this room
+    state.hostToken = getHostToken(roomCode);
     
     // Update UI with actual room code and details
     document.getElementById('display-code').textContent = roomCode;
@@ -716,6 +682,7 @@ async function handleFiles(fileList){
 }
 
 async function uploadFile(file){
+  const roomCode = state.roomCode;
   const tempId = 'f-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 
   // Add to UI immediately as "uploading"
@@ -731,12 +698,10 @@ async function uploadFile(file){
   renderHostFiles();
 
   try {
-    const r2Key = 'rooms/' + state.roomCode + '/' + encodeURIComponent(file.name);
-    const uploadUrl = `${R2_WORKER}/${r2Key}`;
-
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', uploadUrl);
+    xhr.open('PUT', fileUrl(roomCode, file.name));
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.setRequestHeader('X-Host-Token', state.hostToken);
 
     xhr.upload.onprogress = (e) => {
       if(e.lengthComputable){
@@ -746,44 +711,20 @@ async function uploadFile(file){
       }
     };
 
-    xhr.onload = async () => {
+    // The worker checks the host token, stores the file and adds it to the room.
+    xhr.onload = () => {
       if(xhr.status === 200){
-        try {
-          const newFileRecord = {
-            fileName: file.name,
-            fileSize: file.size,
-            fileType: file.type || 'application/octet-stream',
-            key: r2Key,
-            uploadedAt: Math.floor(Date.now() / 1000)
-          };
-
-          const { data: currentRoom } = await sb.from('clipdrop_rooms')
-            .select('files')
-            .eq('room_code', state.roomCode)
-            .single();
-
-          const existingFiles = (currentRoom?.files || []).filter(f => f.fileName !== file.name);
-          const updatedFiles = [...existingFiles, newFileRecord];
-
-          await sb.from('clipdrop_rooms')
-            .update({ files: updatedFiles })
-            .eq('room_code', state.roomCode);
-
-          item.progress = 100;
-          item.status   = 'ready';
-          item.s3Key    = r2Key;
-          renderHostFiles();
-          showToast('✅ ' + file.name + ' uploaded');
-        } catch(saveErr) {
-          console.error(saveErr);
-          item.status = 'error';
-          renderHostFiles();
-          showToast('⚠ Error saving file record');
-        }
+        item.progress = 100;
+        item.status   = 'ready';
+        state.files   = state.files.filter(f => f === item || f.fileName !== file.name);
+        renderHostFiles();
+        showToast('✅ ' + file.name + ' uploaded');
       } else {
+        let reason = '';
+        try { reason = JSON.parse(xhr.responseText).error; } catch {}
         item.status = 'error';
         renderHostFiles();
-        showToast('⚠ Upload failed: ' + file.name);
+        showToast('⚠ ' + (reason || 'Upload failed: ' + file.name));
       }
     };
 
@@ -825,8 +766,8 @@ function renderHostFiles(){
         <div class="progress-wrap"><div class="progress-fill" id="prog-${f.tempId}" style="width:${f.progress}%"></div></div>
       </div>
       <div class="file-actions">
-        <button class="file-btn" onclick="viewFile('${escHtml(f.fileName)}')" title="Preview / View">👁</button>
-        <button class="file-btn" onclick="downloadFile('${escHtml(f.fileName)}')" title="Download">⬇</button>
+        <button class="file-btn" onclick="viewFile(state.files[${i}].fileName)" title="Preview / View">👁</button>
+        <button class="file-btn" onclick="downloadFile(state.files[${i}].fileName)" title="Download">⬇</button>
         <button class="file-btn del" onclick="removeFile(${i})" title="Remove">✕</button>
       </div>`;
     list.appendChild(div);
@@ -859,8 +800,8 @@ function renderGuestFiles(files){
         <div class="file-meta">${fmtSize(f.fileSize)} · ready ✓</div>
       </div>
       <div class="file-actions">
-        <button class="file-btn" onclick="viewGuestFile('${escHtml(f.fileName)}')" title="Preview / View">👁</button>
-        <button class="file-btn" onclick="downloadGuestFile('${escHtml(f.fileName)}')" title="Download">⬇</button>
+        <button class="file-btn" onclick="viewGuestFile(state.guestRoom.files[${i}].fileName)" title="Preview / View">👁</button>
+        <button class="file-btn" onclick="downloadGuestFile(state.guestRoom.files[${i}].fileName)" title="Download">⬇</button>
       </div>`;
     list.appendChild(div);
   });
@@ -869,27 +810,31 @@ function renderGuestFiles(files){
 /* ══════════════════════════════════
    DOWNLOAD & PREVIEW
 ══════════════════════════════════ */
+function fileUrl(roomCode, fileName){
+  return `${R2_WORKER}/rooms/${roomCode}/${encodeURIComponent(fileName)}`;
+}
+
 function viewFile(fileName){
-  const url = `${R2_WORKER}/rooms/${state.roomCode}/${encodeURIComponent(fileName)}`;
+  const url = fileUrl(state.roomCode, fileName);
   window.open(url, '_blank', 'noopener');
 }
 
 function viewGuestFile(fileName){
   const code = state.guestRoom?.roomCode;
   if(!code) return;
-  const url = `${R2_WORKER}/rooms/${code}/${encodeURIComponent(fileName)}`;
+  const url = fileUrl(code, fileName);
   window.open(url, '_blank', 'noopener');
 }
 
 async function downloadFile(fileName){
-  const url = `${R2_WORKER}/rooms/${state.roomCode}/${encodeURIComponent(fileName)}`;
+  const url = fileUrl(state.roomCode, fileName);
   await triggerDownload(url, fileName);
 }
 
 async function downloadGuestFile(fileName){
   const code = state.guestRoom?.roomCode;
   if(!code) return;
-  const url = `${R2_WORKER}/rooms/${code}/${encodeURIComponent(fileName)}`;
+  const url = fileUrl(code, fileName);
   await triggerDownload(url, fileName);
 }
 
@@ -934,13 +879,39 @@ async function downloadAll(mode){
 /* ══════════════════════════════════
    MISC
 ══════════════════════════════════ */
-function removeFile(i){
-  state.files.splice(i,1);
+async function removeFile(i){
+  const f = state.files[i];
+  if(f.status !== 'error'){
+    if(f.status === 'uploading'){ showToast('Wait for the upload to finish'); return; }
+    try {
+      const res = await fetch(fileUrl(state.roomCode, f.fileName), {
+        method: 'DELETE',
+        headers: { 'X-Host-Token': state.hostToken }
+      });
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+    } catch(err) {
+      showToast('⚠ Could not remove ' + f.fileName);
+      return;
+    }
+  }
+  state.files = state.files.filter(x => x !== f);
   renderHostFiles();
   showToast('File removed');
 }
 
+// Rooms set to "On tab close" are deleted when the host closes the room or leaves the page.
+function deleteRoomOnClose(){
+  if(!state.roomCode || state.expiry !== 'close') return;
+  fetch(`${R2_WORKER}/rooms/${state.roomCode}`, {
+    method: 'DELETE',
+    headers: { 'X-Host-Token': state.hostToken },
+    keepalive: true
+  }).catch(() => {});
+}
+window.addEventListener('pagehide', deleteRoomOnClose);
+
 function closeRoom(){
+  deleteRoomOnClose();
   if(state.timerInterval) clearInterval(state.timerInterval);
   state.roomCode = '';
   state.files    = [];
