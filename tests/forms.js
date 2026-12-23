@@ -11,16 +11,18 @@ export function testForms(path, forms) {
     const { open, fill, sent } = FIELDS[name];
     const element = name === 'bug' ? '#bug-report-element' : '#contact-form-element';
 
-    const submit = async (page, { portalDown = false, databaseDown = false }) => {
+    const submit = async (page, { portalDown = false, databaseDown = false, tooMany = '' }) => {
       const received = { portal: [], database: [] };
       const site = await openSite(page, path, {
         api(request, url) {
           if (url.pathname === '/api/feedback') {
             received.portal.push(request.postDataJSON());
+            if (tooMany === 'portal') return { status: 429, json: { success: false } };
             return { status: portalDown ? 500 : 200, json: { success: !portalDown } };
           }
           if (url.pathname === '/rest/v1/messages') {
             received.database.push(request.postDataJSON());
+            if (tooMany === 'database') return { status: 429, json: {} };
             return { status: databaseDown ? 500 : 201, body: '' };
           }
           return url.hostname.includes('jsdelivr') ? { contentType: 'text/javascript', body: 'window.supabase = { createClient: () => ({}) }' } : null;
@@ -49,6 +51,14 @@ export function testForms(path, forms) {
       expect(saved.alert).toContain('Thank you');
       const lost = await submit(await context.newPage(), { portalDown: true, databaseDown: true });
       expect(lost.alert).toContain('Failed');
+    });
+
+    test(`${path} ${name} form says when too many messages were sent`, async ({ page, context }) => {
+      const refused = await submit(page, { tooMany: 'portal' });
+      expect(refused.alert).toContain('try again in an hour');
+      expect(refused.database).toEqual([]);
+      const direct = await submit(await context.newPage(), { portalDown: true, tooMany: 'database' });
+      expect(direct.alert).toContain('try again in an hour');
     });
   }
 }
