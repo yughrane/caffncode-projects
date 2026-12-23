@@ -1019,7 +1019,10 @@
 const SUPABASE_URL = 'https://qjcnqslvoseyaabjjvkn.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_01TSfCXJMwGFVt2PxJQvSA_n8eL2zn7';
 
+const TOO_MANY = 'too many messages were sent. Please try again in an hour, or write to yug@caffncode.com.';
+
 async function submitFeedback(payload) {
+  let tooMany = false;
   try {
     const res = await fetch('https://admin.caffncode.com/api/feedback', {
       method: 'POST',
@@ -1028,9 +1031,11 @@ async function submitFeedback(payload) {
     });
     const data = await res.json().catch(() => null);
     if (res.ok && data?.success) return true;
+    tooMany = res.status === 429;
   } catch (err) {
     console.warn('Feedback API unreachable, falling back to Supabase:', err);
   }
+  if (tooMany) throw new Error(TOO_MANY);
 
   const res = await fetch(`${SUPABASE_URL}/rest/v1/messages`, {
     method: 'POST',
@@ -1042,6 +1047,7 @@ async function submitFeedback(payload) {
     },
     body: JSON.stringify(payload)
   });
+  if (res.status === 429) throw new Error(TOO_MANY);
   if (!res.ok) throw new Error('Submission failed');
   return true;
 }
