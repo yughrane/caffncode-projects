@@ -744,7 +744,7 @@
             <li>Direct Cloudflare R2 upload via edge worker for zero server bottlenecks</li>
             <li>User-controlled expiry: 10m, 30m, 1h, 6h, 24h, or on tab close</li>
             <li>Automatic file & room expiration via edge workers & Supabase</li>
-            <li>Supports any file format up to 500 MB per file</li>
+            <li>Supports any file format up to 100 MB per file</li>
             <li>Live countdown timer, real-time sync, in-browser preview & instant download</li>
           </ul>
           <div class="project-tags">
@@ -759,7 +759,7 @@
         <div class="featured-right">
           <div class="featured-stat"><strong>Edge</strong> Worker</div>
           <div class="featured-stat"><strong>0</strong> accounts needed</div>
-          <div class="featured-stat"><strong>500</strong> MB max</div>
+          <div class="featured-stat"><strong>100</strong> MB max</div>
           <div class="featured-stat"><strong>∞</strong> file formats</div>
           <div class="featured-stat"><strong>🗑</strong> auto-deletes</div>
         </div>
@@ -875,7 +875,7 @@
 
   <!-- FOOTER -->
   <footer>
-    <p>© 2025 CaffnCode · Built with ☕ by <a href="https://caffncode.com">Yug Rane</a></p>
+    <p>© 2026 CaffnCode · Built with ☕ by <a href="https://caffncode.com">Yug Rane</a></p>
   </footer>
 
   <script>
@@ -968,7 +968,7 @@
       <span style="font-size:1rem;flex-shrink:0">
         ${ n.color==='red' ? '🚨' : n.color==='green' ? '✓' : n.color==='blue' ? 'ℹ' : '⚠' }
       </span>
-      <span style="flex:1">${n.message}</span>
+      <span style="flex:1">${String(n.message ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>
       <button onclick="document.getElementById('notice-popup').remove()"
         style="background:none;border:none;cursor:pointer;color:${c.color};
         font-size:1.1rem;flex-shrink:0;padding:0;line-height:1;margin-top:-2px;">✕</button>
