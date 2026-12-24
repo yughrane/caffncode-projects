@@ -17,6 +17,13 @@ for (const path of ['/', '/clipdrop/']) {
   });
 }
 
+test('/ lists Aurevia Gifts and links to the store', async ({ page }) => {
+  await openSite(page, '/');
+  const card = page.locator('a.project-card', { hasText: 'Aurevia Gifts' });
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute('href', 'https://aureviagifts.store');
+});
+
 for (const path of ['/', '/clipdrop/', '/accessride/']) {
   test(`${path} loads no scripts from other sites and shows a notice as plain text`, async ({ page }) => {
     // These pages can read the admin sign-in cookie, so only our own code may run on them.
