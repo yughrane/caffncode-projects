@@ -8,13 +8,10 @@ test.beforeAll(async () => { storage = await startStorage(); });
 test.afterAll(() => storage.stop());
 
 async function openClipDrop(page) {
-  await page.exposeFunction('callDatabase', (name, args) => storage.rpc[name](args));
-  await page.addInitScript(() => {
-    window.supabase = { createClient: () => ({ rpc: async (name, args) => ({ data: await window.callDatabase(name, args) }) }) };
-  });
   return openSite(page, '/clipdrop/', {
     async api(request, url) {
-      if (url.hostname.includes('jsdelivr')) return { contentType: 'text/javascript', body: '' };
+      const [, rpc] = url.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/) || [];
+      if (rpc) return { json: storage.rpc[rpc](request.postDataJSON()) ?? null };
       if (!url.hostname.endsWith('workers.dev')) return null;
       const res = await storage.call(request.method(), url.pathname, {
         body: request.postDataBuffer() ?? undefined,

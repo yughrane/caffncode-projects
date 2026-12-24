@@ -6,7 +6,7 @@
   <title>ClipDrop · CaffnCode</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>"/>
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>"/>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/vendor/supabase-2.121.0.js"></script>
   <link rel="stylesheet" href="/fonts/fonts.css"/>
   <style>
     *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
@@ -218,7 +218,6 @@ footer a:hover { text-decoration: underline; }
 </head>
 <body>
 <!-- Notice banner -->
-<div id="notice-popup" style="display:none"></div>
 <!-- NAV -->
 <nav>
   <a href="https://projects.caffncode.com" class="nav-logo">
@@ -981,6 +980,13 @@ function escHtml(s){
 
     const n = notices[0];
     if (n.expires_at && new Date(n.expires_at).getTime() <= Date.now()) return;
+
+    const colors = {
+      yellow: { bg:'#fff4cc', border:'#c9a800', color:'#7a5800' },
+      red:    { bg:'#fde8e8', border:'#8b1a1a', color:'#8b1a1a' },
+      green:  { bg:'#d8f3dc', border:'#2d6a4f', color:'#2d6a4f' },
+      blue:   { bg:'#d4e8f0', border:'#1a4e6b', color:'#1a4e6b' },
+    };
     const c = colors[n.color] || colors.yellow;
 
     const popup = document.createElement('div');

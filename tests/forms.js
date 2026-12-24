@@ -25,7 +25,7 @@ export function testForms(path, forms) {
             if (tooMany === 'database') return { status: 429, json: {} };
             return { status: databaseDown ? 500 : 201, body: '' };
           }
-          return url.hostname.includes('jsdelivr') ? { contentType: 'text/javascript', body: 'window.supabase = { createClient: () => ({}) }' } : null;
+          return null;
         },
       });
       await page.evaluate((fn) => window[fn](), open);
@@ -66,9 +66,7 @@ export function testForms(path, forms) {
 export function testPage(path) {
   test(`${path} loads cleanly, fits a phone and does not call Google`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
-    const site = await openSite(page, path, {
-      api: (request, url) => (url.hostname.includes('jsdelivr') ? { contentType: 'text/javascript', body: 'window.supabase = { createClient: () => ({}) }' } : null),
-    });
+    const site = await openSite(page, path);
     const fontsLoaded = await page.evaluate(async () => {
       const loaded = await Promise.all(["900 20px 'Inter Tight'", "italic 20px 'Instrument Serif'"].map((f) => document.fonts.load(f)));
       return loaded.every((faces) => faces.length > 0);

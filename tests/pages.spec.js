@@ -16,3 +16,18 @@ for (const path of ['/', '/clipdrop/']) {
     await expect(credit).toHaveAttribute('referrerpolicy', 'origin'); // the page checks which site was clicked
   });
 }
+
+for (const path of ['/', '/clipdrop/', '/accessride/']) {
+  test(`${path} loads no scripts from other sites and shows a notice as plain text`, async ({ page }) => {
+    // These pages can read the admin sign-in cookie, so only our own code may run on them.
+    const scripts = [];
+    page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(new URL(r.url()).hostname); });
+    const message = '<img src=x onerror="window.hacked=1">Back & soon';
+    await openSite(page, path, {
+      api: (request, url) => (url.pathname === '/rest/v1/notices' ? { json: [{ message, color: 'yellow' }] } : null),
+    });
+    await expect(page.locator('#notice-popup')).toContainText(message);
+    expect(await page.evaluate(() => window.hacked)).toBeUndefined();
+    expect(scripts.filter((host) => host !== 'site.test')).toEqual([]);
+  });
+}
