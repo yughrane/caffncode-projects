@@ -559,7 +559,7 @@ async function handleBugSubmit(e){
       <span style="font-size:1rem;flex-shrink:0">
         ${ n.color==='red' ? '🚨' : n.color==='green' ? '✓' : n.color==='blue' ? 'ℹ' : '⚠' }
       </span>
-      <span style="flex:1">${n.message}</span>
+      <span style="flex:1">${String(n.message ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>
       <button onclick="document.getElementById('notice-popup').remove()"
         style="background:none;border:none;cursor:pointer;color:${c.color};
         font-size:1.1rem;flex-shrink:0;padding:0;line-height:1;margin-top:-2px;">✕</button>
