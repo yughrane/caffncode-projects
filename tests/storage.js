@@ -1,5 +1,5 @@
 // Runs the real storage worker on this computer, with a stand-in for Supabase.
-import { Miniflare, Response } from 'miniflare';
+import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -36,7 +36,7 @@ function fakeDatabase() {
     },
     clipdrop_host_room(a) {
       const room = hosted(a);
-      return room && { expires_at: room.expires_at, file_count: room.files.length, max_bytes: parseInt(room.max_size, 10) * 1048576 };
+      return room && { expires_at: room.expires_at, file_count: room.files.length, max_bytes: room.space_left ?? parseInt(room.max_size, 10) * 1048576 };
     },
     clipdrop_add_file(a) {
       const room = hosted(a);
@@ -52,12 +52,12 @@ function fakeDatabase() {
     clipdrop_close_room: (a) => !!hosted(a) && rooms.delete(a.p_code),
     clipdrop_purge_expired: () => 0,
   };
-  return rpc;
+  return { rpc, setSpaceLeft: (code, bytes) => { rooms.get(code).space_left = bytes; } };
 }
 
 export async function startStorage() {
-  const rpc = fakeDatabase();
-  const worker = new Miniflare({
+  const { rpc, setSpaceLeft } = fakeDatabase();
+  const worker = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: readFileSync(new URL('../clipdrop/worker/worker.js', import.meta.url), 'utf8'),
     compatibilityDate: '2026-01-01',
@@ -72,12 +72,12 @@ export async function startStorage() {
       const name = pathname.replace('/rest/v1/rpc/', '');
       return Response.json(rpc[name](await request.json()));
     },
-  });
+  }));
   const rooms = await worker.getR2Bucket('CLIPDROP');
   const assets = await worker.getR2Bucket('ASSETS');
   const keys = async (bucket) => (await bucket.list()).objects.map((o) => o.key);
   return {
-    rpc, rooms, assets, keys,
+    rpc, setSpaceLeft, rooms, assets, keys,
     call: (method, path, { as, token, body, headers = {} } = {}) => worker.dispatchFetch(`https://storage.test${path}`, {
       method, body, headers: {
         ...headers, ...(body && { 'content-length': String(Buffer.byteLength(body)) }), ...(as && { authorization: `Bearer ${as}` }), ...(token && { 'x-host-token': token }),

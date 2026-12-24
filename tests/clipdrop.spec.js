@@ -60,6 +60,21 @@ test('a host shares files, a guest downloads them, and closing deletes the room'
   await guestPage.context().close();
 });
 
+test('says why when a limit is reached', async ({ page }) => {
+  await openClipDrop(page);
+  await page.evaluate(() => { state.maxSize = '10mb'; return createRoom(); });
+  storage.setSpaceLeft(await page.locator('#display-code').textContent(), 0);
+  await page.evaluate(() => handleFiles([new File(['hello'], 'a.txt', { type: 'text/plain' })]));
+  await expect(page.locator('body')).toContainText('Not enough storage left for this file today');
+  expect(await storage.keys(storage.rooms)).toEqual([]);
+
+  await page.evaluate(() => {
+    sb.rpc = async () => ({ data: null, error: { message: 'Too many rooms. Please try again in an hour.' } });
+    return createRoom();
+  });
+  await expect(page.locator('#create-error')).toHaveText('⚠ Too many rooms. Please try again in an hour.');
+});
+
 test('a wrong code is explained', async ({ page }) => {
   await openClipDrop(page);
   await page.evaluate(() => fetchAndJoin('ABCD-EFGH'));
