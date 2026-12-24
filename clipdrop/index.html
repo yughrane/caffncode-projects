@@ -726,6 +726,10 @@ async function uploadFile(file){
       } else {
         let reason = '';
         try { reason = JSON.parse(xhr.responseText).error; } catch {}
+        // The file fits the room's own limit, so the daily storage limit is used up.
+        if(xhr.status === 413 && file.size <= parseInt(state.maxSize, 10) * 1048576){
+          reason = 'Not enough storage left for this file today. Try a smaller one, or come back tomorrow.';
+        }
         item.status = 'error';
         renderHostFiles();
         showToast('⚠ ' + (reason || 'Upload failed: ' + file.name));

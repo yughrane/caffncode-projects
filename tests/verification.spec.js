@@ -1,7 +1,7 @@
 // Runs the real verification worker on this computer, with a stand-in for the register.
 // The register's own rules are tested in caffncode-admin.
 import { test, expect } from '@playwright/test';
-import { Miniflare, Response } from 'miniflare';
+import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
 import { readFileSync } from 'node:fs';
 
 const REGISTER = {
@@ -17,7 +17,7 @@ test.describe.configure({ mode: 'default' });
 test.beforeEach(() => {
   asked = [];
   down = false;
-  worker = new Miniflare({
+  worker = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: readFileSync(new URL('../verification/worker.js', import.meta.url), 'utf8'),
     compatibilityDate: '2026-01-01',
@@ -32,7 +32,7 @@ test.beforeEach(() => {
       const { hosts, ...shown } = row;
       return Response.json({ domain: p_domain, ...shown, own_site: p_from === p_domain || hosts.includes(p_from) });
     },
-  });
+  }));
 });
 test.afterEach(() => worker.dispose());
 
