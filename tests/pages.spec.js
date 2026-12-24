@@ -12,6 +12,7 @@ for (const path of ['/', '/clipdrop/']) {
     await openSite(page, path);
     const credit = page.locator('footer .cc-credit');
     await expect(credit).toHaveAttribute('aria-label', 'Designed by caffncode.com');
-    await expect(credit).toHaveAttribute('href', 'https://caffncode.com');
+    await expect(credit).toHaveAttribute('href', 'https://verification.caffncode.com/?site=projects.caffncode.com');
+    await expect(credit).toHaveAttribute('referrerpolicy', 'origin'); // the page checks which site was clicked
   });
 }
