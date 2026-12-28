@@ -12,6 +12,7 @@ let stage = 'order'; // order, working, ready
 let nextId = 1;
 let worker = null;
 let pending = new Map();
+let stops = 0;        // how often the converter was stopped
 
 /* ── Worker ── */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -26,7 +27,9 @@ async function controlled() {
 }
 
 async function ask(message, onProgress) {
+  const before = stops;
   await controlled();
+  if (stops !== before) throw new Error('Stopped'); // Stop was pressed before the converter had the document
   if (!worker) {
     worker = new Worker('worker.js', { type: 'module' });
     worker.onmessage = ({ data }) => {
@@ -46,6 +49,7 @@ async function ask(message, onProgress) {
   });
 }
 function stopWorker(why) {
+  stops++;
   worker?.terminate();
   worker = null;
   const jobs = [...pending.values()];

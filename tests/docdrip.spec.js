@@ -147,6 +147,15 @@ test('can be stopped, and used again', async ({ page }) => {
   expect((await convert(page, md(), 'Word')).name).toBe('trip-notes.docx');
 });
 
+test('can be stopped before the converter has started', async ({ page }) => {
+  await page.addInitScript(() => { navigator.serviceWorker.register = () => new Promise(() => {}); }); // a slow first visit
+  await open(page);
+  await page.locator('#file').setInputFiles([md(), md()]);
+  await page.getByRole('button', { name: 'Convert them' }).click();
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.locator('#total')).toHaveText('Nothing was converted');
+});
+
 test('knows the real size of each engine file, and credits CaffnCode', async ({ page }) => {
   const sizes = [...(await readFile(root + 'worker.js', 'utf8')).matchAll(/'([\w.-]+)': (\d+)/g)];
   expect(sizes).toHaveLength(14);
