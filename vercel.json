@@ -10,6 +10,17 @@
       ],
       "destination": "https://projects.caffncode.com/redirect",
       "permanent": true
+    },
+    {
+      "source": "/docdrip/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "projects.caffncode.com"
+        }
+      ],
+      "destination": "https://docdrip.caffncode.com/:path*",
+      "permanent": false
     }
   ],
   "headers": [
