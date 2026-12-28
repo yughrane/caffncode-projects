@@ -2,3 +2,4 @@ clipdrop/worker
 tests
 .github
 verification
+docdrip/build-engine.sh

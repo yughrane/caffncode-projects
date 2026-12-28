@@ -1,0 +1,28 @@
+DocDrip is made of these open-source projects. Each keeps its own licence.
+
+Pandoc 3.14, by John MacFarlane and contributors. GNU GPL, version 2 or later.
+  Source: https://github.com/jgm/pandoc
+  Browser version: pandoc-wasm 1.2.0, https://github.com/pandoc/pandoc-wasm
+  DocDrip's own converter code (worker.js), which runs with Pandoc, is offered under the same licence.
+  Licence: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+browser_wasi_shim, by bjorn3. MIT or Apache License 2.0.
+  Source: https://github.com/bjorn3/browser_wasi_shim
+
+Typst and typst.ts 0.7.0, by the Typst project developers and Myriad-Dreamin. Apache License 2.0.
+  Source: https://github.com/typst/typst and https://github.com/Myriad-Dreamin/typst.ts
+  Licence: https://www.apache.org/licenses/LICENSE-2.0
+
+PDF.js 6.5.438, by Mozilla and contributors. Apache License 2.0.
+  Source: https://github.com/mozilla/pdf.js
+
+Fonts
+  Noto Sans and Noto Sans Devanagari, by The Noto Project Authors. SIL Open Font License 1.1.
+    Source: https://github.com/notofonts/notofonts.github.io
+  New Computer Modern Math, by Antonis Tsolomitis. GUST Font License.
+    Source: https://ctan.org/pkg/newcomputermodern
+  DejaVu Sans Mono, by the DejaVu fonts team. Bitstream Vera licence.
+    Source: https://dejavu-fonts.github.io
+  Inter Tight and Instrument Serif. SIL Open Font License 1.1.
+    Licences: fonts/LICENSE-inter-tight.txt and fonts/LICENSE-instrument-serif.txt
+  SIL Open Font License: https://openfontlicense.org
