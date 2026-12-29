@@ -7,8 +7,8 @@ let storage;
 test.beforeAll(async () => { storage = await startStorage(); });
 test.afterAll(() => storage.stop());
 
-async function openClipDrop(page) {
-  return openSite(page, '/clipdrop/', {
+async function openClipDrop(page, hash = '') {
+  return openSite(page, '/clipdrop/' + hash, {
     async api(request, url) {
       const [, rpc] = url.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/) || [];
       if (rpc) return { json: storage.rpc[rpc](request.postDataJSON()) ?? null };
@@ -79,4 +79,50 @@ test('a wrong code is explained', async ({ page }) => {
   await openClipDrop(page);
   await page.evaluate(() => fetchAndJoin('ABCD-EFGH'));
   await expect(page.locator('#join-error')).toContainText('not found or expired');
+});
+
+test('a room link opens the room, and its file list updates by itself', async ({ page, browser }) => {
+  const host = await openClipDrop(page);
+  await page.evaluate(() => createRoom());
+  const code = await page.locator('#display-code').textContent();
+  await expect(page.locator('#room-qr svg')).toBeVisible();
+  // Share needs a browser that can open the phone's share menu.
+  await expect(page.locator('#share-btn')).toBeVisible({ visible: await page.evaluate(() => !!navigator.share) });
+  expect(await page.evaluate(() => roomLink(state.roomCode))).toBe(`https://site.test/clipdrop/#${code}`);
+
+  const guestPage = await (await browser.newContext()).newPage();
+  const guest = await openClipDrop(guestPage, `#${code.toLowerCase()}`);
+  await expect(guestPage.locator('#guest-code')).toHaveText(code);
+  await expect(guestPage.locator('#guest-empty')).toContainText('No files in this room yet');
+
+  const files = guestPage.locator('#guest-file-list .file-item');
+  await page.evaluate(() => handleFiles([new File(['hello'], 'late.txt', { type: 'text/plain' })]));
+  await expect(files).toHaveText(/late\.txt/, { timeout: 10_000 });
+  await expect(guestPage.locator('#toast')).toHaveText('📥 late.txt was added');
+
+  // A lost connection keeps the list, and says so.
+  await guestPage.evaluate(() => { window.realRpc = sb.rpc; sb.rpc = async () => ({ data: null, error: { message: 'offline' } }); return refreshGuestRoom(); });
+  await expect(guestPage.locator('#guest-status')).toHaveText('Reconnecting…');
+  await expect(files).toHaveCount(1);
+  await guestPage.evaluate(() => { sb.rpc = window.realRpc; return refreshGuestRoom(); });
+  await expect(guestPage.locator('#guest-status')).toHaveText('Connected');
+
+  await page.locator('#host-file-list [title="Remove"]').click();
+  await expect(files).toHaveCount(0, { timeout: 10_000 });
+
+  await page.evaluate(() => { state.expiry = 'close'; closeRoom(); });
+  await expect(guestPage.locator('#guest-empty')).toHaveText('This room has closed, and its files are gone.', { timeout: 10_000 });
+
+  await guestPage.locator('#screen-guest .back-btn').click();
+  await expect(guestPage.locator('#screen-landing')).toBeVisible();
+  expect(new URL(guestPage.url()).hash).toBe('');
+  expect([...host.alerts, ...host.errors, ...guest.alerts, ...guest.errors]).toEqual([]);
+  await guestPage.context().close();
+});
+
+test('a link to a room that has ended says why', async ({ page }) => {
+  await openClipDrop(page, '#ABCD-EFGH');
+  await expect(page.locator('#join-error')).toBeVisible();
+  await expect(page.locator('#join-error')).toContainText('not found or expired');
+  await expect(page.locator('#join-code-input')).toHaveValue('ABCD-EFGH');
 });
