@@ -17,12 +17,14 @@ for (const path of ['/', '/clipdrop/']) {
   });
 }
 
-test('/ lists Aurevia Gifts and links to the store', async ({ page }) => {
-  await openSite(page, '/');
-  const card = page.locator('a.project-card', { hasText: 'Aurevia Gifts' });
-  await expect(card).toBeVisible();
-  await expect(card).toHaveAttribute('href', 'https://aureviagifts.store');
-});
+for (const [name, address] of [['Aurevia Gifts', 'https://aureviagifts.store'], ['DocDrip', 'https://docdrip.caffncode.com']]) {
+  test(`/ lists ${name} and links to it`, async ({ page }) => {
+    await openSite(page, '/');
+    const card = page.locator('a.project-card', { hasText: name });
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute('href', address);
+  });
+}
 
 for (const path of ['/', '/clipdrop/', '/accessride/']) {
   test(`${path} loads no scripts from other sites and shows a notice as plain text`, async ({ page }) => {
