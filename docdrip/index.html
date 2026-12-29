@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>DocDrip · CaffnCode</title>
-  <meta name="description" content="Convert Word, PDF, Markdown, EPUB and more without uploading them. DocDrip does the work on your own device."/>
+  <meta name="description" content="Convert Word, PDF, photos, Markdown and more, and join, split or turn PDFs, without uploading them. DocDrip does the work on your own device."/>
   <meta name="theme-color" content="#fdf6f0"/>
   <link rel="icon" href="icon.svg" type="image/svg+xml"/>
   <link rel="stylesheet" href="style.css"/>
@@ -23,25 +23,26 @@
   <section class="ticket" aria-label="Your order">
     <div class="body">
       <div class="drop" id="drop">
-        <div><strong>Drop documents here</strong><span>Word, PDF, Markdown, OpenDocument, EPUB, web pages, rich text or plain text</span></div>
+        <div><strong>Drop files here</strong><span>PDF, Word, photos, Markdown, OpenDocument, EPUB, web pages, rich text or plain text</span></div>
         <label class="btn light" for="file">Choose files</label>
-        <input type="file" id="file" multiple accept=".docx,.pdf,.md,.markdown,.odt,.epub,.html,.htm,.rtf,.txt"/>
+        <input type="file" id="file" multiple accept=".docx,.pdf,.md,.markdown,.odt,.epub,.html,.htm,.rtf,.txt,.jpg,.jpeg,.png,.webp,.gif,.svg,.heic,.heif,.tif,.tiff,.bmp,.avif"/>
       </div>
       <p class="problem" id="problem" role="alert" hidden></p>
       <ul id="files"></ul>
+      <label class="join" id="join" hidden><input type="checkbox" id="joined"/>Join them into one PDF, in this order</label>
       <div class="row"><span>Sent to a server</span><strong>Nothing</strong></div>
       <div class="total">
-        <strong id="total" role="status">No documents yet</strong>
+        <strong id="total" role="status">No files yet</strong>
         <div class="actions" id="actions"></div>
       </div>
       <div class="bar" id="bar" hidden><div></div></div>
-      <p class="small">Text, headings, lists, tables and pictures carry over. Exact page layout can shift. PDFs give up their text only.</p>
+      <p class="small">PDFs can also be joined, split, turned, or saved as pictures. “No hidden details” takes out names and photo locations. Changing a document to another kind can shift its layout, and PDFs give up their text only.</p>
     </div>
   </section>
 </main>
 
 <section class="proof" aria-label="How your files stay private">
-  <div><h2>Try it with Wi-Fi off</h2><p id="offline-text">Get DocDrip ready, go offline, then convert something.</p><button class="btn light" id="offline" type="button">Get ready for offline (31 MB)</button></div>
+  <div><h2>Try it with Wi-Fi off</h2><p id="offline-text">Get DocDrip ready, go offline, then convert something.</p><button class="btn light" id="offline" type="button">Get ready for offline (34 MB)</button></div>
   <div><h2>There is no upload</h2><p>No server receives your documents, not even one of ours. The page is set so your browser blocks it from contacting any other site.</p></div>
   <div><h2>Nothing is kept</h2><p>Close the tab and the files are gone from it. No account needed.</p></div>
 </section>

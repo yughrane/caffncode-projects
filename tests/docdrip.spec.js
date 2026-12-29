@@ -3,11 +3,15 @@ import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { PDFDocument, PDFName } from '../docdrip/engine/1/pdf-tools.js';
+import { unzip } from '../docdrip/zip.js';
 
 const root = fileURLToPath(new URL('../docdrip/', import.meta.url));
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', txt: 'text/plain', woff2: 'font/woff2' };
 const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGM8UWHDwMDAxMDAwMDAAAAShgGAk/JDYAAAAABJRU5ErkJggg==';
 const NOTES = `# Trip notes\n\nSome **bold** words and नमस्ते.\n\n- first\n- second\n\n| Item | Qty |\n|------|----:|\n| Bean | 3 |\n\n![A dot](data:image/png;base64,${DOT})\n`;
+// Small files made for these tests. Each hides the word Secret in its details.
+const sample = (name) => fileURLToPath(new URL(`files/${name}`, import.meta.url));
 const md = (text = NOTES, name = 'trip-notes.md') => ({ name, mimeType: 'text/markdown', buffer: Buffer.from(text) });
 
 test.describe.configure({ timeout: 90_000 });
@@ -42,9 +46,10 @@ async function save(page, link) {
   return { name: download.suggestedFilename(), data: await readFile(await download.path()) };
 }
 // Converts one document on a page that is open, and gives back the saved file and the note beside it.
-async function convert(page, file, to) {
+async function convert(page, file, to, pages) {
   await page.locator('#file').setInputFiles(file);
   await page.locator('#files select').selectOption({ label: to });
+  if (pages) await page.locator('.pages').fill(pages);
   await page.getByRole('button', { name: 'Convert it' }).click();
   await expect(page.locator('#total')).toHaveText(/Order ready|Nothing was converted/, { timeout: 60_000 });
   const note = await page.locator('#files small').textContent();
@@ -114,7 +119,7 @@ test('explains files it cannot use, and carries on with the rest', async ({ page
   await expect(page.locator('#problem')).toHaveText("old.doc is an old Word file. Open it in Word and save it as .docx first. DocDrip can't read song.mp3. none.txt is empty.");
   await expect(page.locator('#files li')).toHaveCount(4);
   await page.getByRole('button', { name: 'Convert them' }).click();
-  await expect(page.locator('#total')).toHaveText('2 of 4 documents ready', { timeout: 60_000 });
+  await expect(page.locator('#total')).toHaveText('2 of 4 files ready', { timeout: 60_000 });
   await expect(page.locator('#files li').nth(0)).toContainText('This file looks damaged');
   await expect(page.locator('#files li').nth(1)).toContainText('This PDF looks damaged');
   await expect(page.locator('#files b').nth(3)).toHaveText('trip-notes (2).pdf'); // two files never share a name
@@ -157,10 +162,143 @@ test('can be stopped before the converter has started', async ({ page }) => {
 });
 
 test('knows the real size of each engine file, and credits CaffnCode', async ({ page }) => {
-  const sizes = [...(await readFile(root + 'worker.js', 'utf8')).matchAll(/'([\w.-]+)': (\d+)/g)];
-  expect(sizes).toHaveLength(14);
+  const sizes = [...(await readFile(root + 'engine.js', 'utf8')).matchAll(/'([\w.-]+)': (\d+)/g)];
+  expect(sizes).toHaveLength(19);
   for (const [, name, size] of sizes) expect((await stat(`${root}engine/1/${name}`)).size, name).toBe(+size);
   await open(page);
   await expect(page.locator('footer .cc-credit')).toHaveAttribute('href', 'https://verification.caffncode.com/?site=docdrip.caffncode.com');
   await expect(page.locator('footer .cc-credit')).toHaveAttribute('referrerpolicy', 'origin');
+});
+
+/* ── Pictures and PDF tools ── */
+// The size of a picture, and the colour of one dot, read by the browser.
+const look = (page, data, x, y) => page.evaluate(async ([text, x, y]) => {
+  const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
+  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  const [r, g, b] = context.getImageData(x, y, 1, 1).data;
+  return { size: [bitmap.width, bitmap.height], red: r > 200 && g < 60 && b < 60 };
+}, [data.toString('base64'), x, y]);
+const unpack = async (data) => unzip(new Blob([data]));
+const pagesOf = async (data) => (await PDFDocument.load(data)).getPages().map((p) => [...Object.values(p.getSize()).map(Math.round), p.getRotation().angle]);
+
+test('turns every kind of picture into a PDF, and into JPG or PNG the right way up', async ({ page }) => {
+  const errors = await open(page);
+  // The photo lies on its side with a note to turn it, so its red corner ends up at the top right.
+  const photo = await convert(page, sample('photo.jpg'), 'PDF');
+  expect(await pagesOf(photo.data)).toEqual([[842, 526, 90]]);
+  expect(photo.data.toString('latin1')).not.toContain('Secret');
+  expect(await look(page, (await convert(page, sample('photo.jpg'), 'PNG')).data, 190, 10)).toEqual({ size: [200, 320], red: true });
+  const heic = await convert(page, sample('photo.heic'), 'JPG');
+  expect(heic.name).toBe('photo.jpg');
+  expect(await look(page, heic.data, 10, 10)).toEqual({ size: [320, 200], red: true });
+  expect(await pagesOf((await convert(page, sample('two.tiff'), 'PDF')).data)).toHaveLength(2);
+  expect((await unpack((await convert(page, sample('two.tiff'), 'PNG')).data)).map((f) => f.name)).toEqual(['two-1.png', 'two-2.png']);
+  const svg = { name: 'drawing.svg', mimeType: '', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="red"/></svg>') };
+  expect((await look(page, (await convert(page, svg, 'PNG')).data, 50, 50)).red).toBe(true);
+  expect(await pagesOf((await convert(page, svg, 'PDF')).data)).toHaveLength(1);
+  expect((await convert(page, { name: 'bad.jpg', mimeType: '', buffer: Buffer.from('nope') }, 'PDF')).note).toContain('This picture looks damaged');
+  expect(errors).toEqual([]);
+});
+
+test('saves PDF pages as pictures, with standard fonts and JPEG 2000 scans', async ({ page }) => {
+  await open(page);
+  const files = await unpack((await convert(page, sample('pages.pdf'), 'Pictures (PNG)')).data);
+  expect(files.map((f) => f.name)).toEqual(['pages-1.png', 'pages-2.png', 'pages-3.png', 'pages-4.png']);
+  const first = Buffer.from(await files[0].bytes());
+  expect(await look(page, first, 160, 700)).toEqual({ size: [1190, 1684], red: true });
+  // "Page number 1" is drawn with a font that the PDF doesn't carry.
+  const ink = await page.evaluate(async (text) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(140, 220, 560, 70).data.filter((v, i) => i % 4 === 0 && v < 100).length;
+  }, first.toString('base64'));
+  expect(ink).toBeGreaterThan(2000);
+  const scan = await convert(page, sample('scan.pdf'), 'Pictures (JPG)');
+  expect(scan.name).toBe('scan.jpg');
+  expect((await look(page, scan.data, 20, 20)).red).toBe(true);
+});
+
+test('splits, picks and turns the pages of a PDF', async ({ page }) => {
+  await open(page);
+  const words = async (data) => (await convert(page, { name: 'x.pdf', mimeType: '', buffer: Buffer.from(data) }, 'Plain text')).data.toString().match(/Page number \d/g);
+  const split = await unpack((await convert(page, sample('pages.pdf'), 'One PDF per page')).data);
+  expect(split.map((f) => f.name)).toEqual(['pages-1.pdf', 'pages-2.pdf', 'pages-3.pdf', 'pages-4.pdf']);
+  expect(await words(await split[2].bytes())).toEqual(['Page number 3']);
+  const picked = await convert(page, sample('pages.pdf'), 'Only some pages', '4, 2-1');
+  expect(picked.name).toBe('pages-pages.pdf');
+  expect(picked.note).toBe('Its form fields can no longer be filled in.');
+  expect(await words(picked.data)).toEqual(['Page number 4', 'Page number 2', 'Page number 1']);
+  for (const [to, angle] of [['Turned right', 90], ['Upside down', 180], ['Turned left', 270]]) {
+    expect((await pagesOf((await convert(page, sample('pages.pdf'), to)).data)).map((p) => p[2])).toEqual(Array(4).fill(angle));
+  }
+  // Page numbers that make no sense are caught before anything starts.
+  await page.locator('#file').setInputFiles(sample('pages.pdf'));
+  await page.locator('#files select').selectOption({ label: 'Only some pages' });
+  await expect(page.locator('.which')).toContainText('of 4');
+  for (const [text, message] of [['', 'Which pages of pages.pdf?'], ['2-9', 'pages.pdf has 4 pages, so there is no page 9.'], ['one', '“one” in the pages of pages.pdf is not a page number.'], ['0', '“0” in the pages']]) {
+    await page.locator('.pages').fill(text);
+    await page.getByRole('button', { name: 'Convert it' }).click();
+    await expect(page.locator('#problem')).toContainText(message);
+  }
+});
+
+test('joins files of different kinds into one PDF, in the order chosen', async ({ page }) => {
+  await open(page);
+  await page.locator('#file').setInputFiles([sample('pages.pdf'), sample('locked.pdf'), sample('photo.heic')]);
+  await page.locator('#file').setInputFiles([md()]);
+  await page.getByLabel('Join them into one PDF, in this order').check();
+  await page.getByRole('button', { name: 'Move photo.heic up' }).click();
+  await page.getByRole('button', { name: 'Move photo.heic up' }).click();
+  await expect(page.locator('#files b')).toHaveText(['photo.heic', 'pages.pdf', 'locked.pdf', 'trip-notes.md']);
+  // A file that can't be used is named, and the order stays so that it can be taken out.
+  await page.getByRole('button', { name: 'Join them' }).click();
+  await expect(page.locator('#problem')).toHaveText('locked.pdf: This PDF is protected, so it cannot be changed. Save a copy without protection first.', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Remove locked.pdf' }).click();
+  await page.getByRole('button', { name: 'Join them' }).click();
+  await expect(page.locator('#total')).toHaveText('Order ready', { timeout: 60_000 });
+  await expect(page.locator('#files small')).toHaveText('3 files, 6 pages. Form fields can no longer be filled in.');
+  const joined = await save(page, page.locator('a.save'));
+  expect(joined.name).toBe('photo-joined.pdf');
+  expect(await pagesOf(joined.data)).toEqual([[842, 526, 0], ...Array(4).fill([595, 842, 0]), [595, 842, 0]]);
+});
+
+test('takes the hidden details out and leaves the contents', async ({ page }) => {
+  await open(page);
+  const clean = async (name) => {
+    expect((await readFile(sample(name))).length).toBeGreaterThan(0);
+    return convert(page, sample(name), 'No hidden details');
+  };
+  for (const name of ['photo.jpg', 'photo.png', 'photo.webp']) {
+    expect((await readFile(sample(name))).toString('latin1'), name).toContain('Secret');
+    const made = await clean(name);
+    expect(made.name).toBe(name.replace('.', '-clean.'));
+    expect(made.data.toString('latin1'), name).not.toContain('Secret');
+    // It still looks the same, and is as much turned as before.
+    const at = name === 'photo.jpg' ? [190, 10] : [10, 10], before = await look(page, await readFile(sample(name)), ...at);
+    expect(before.red).toBe(true);
+    expect(await look(page, made.data, ...at), name).toEqual(before);
+  }
+
+  const pdf = await clean('pages.pdf');
+  expect(pdf.note).toBe('Hidden details removed. Comments are still there, without names.');
+  const doc = await PDFDocument.load(pdf.data, { updateMetadata: false });
+  expect(doc.context.trailerInfo.Info).toBeUndefined();
+  expect(doc.catalog.get(PDFName.of('Metadata'))).toBeUndefined();
+  expect(doc.getForm().getTextField('fullname').getText()).toBe('hello');
+  const everything = doc.context.enumerateIndirectObjects().map(([, o]) => o.toString() + (o.contents ? Buffer.from(o.contents).toString('latin1') : '')).join('\n');
+  expect(everything).not.toContain('Secret');
+  expect(everything).toContain('note text');
+
+  for (const name of ['report.docx', 'report.odt']) {
+    const all = async (data) => Buffer.concat(await Promise.all((await unpack(data)).map(async (f) => Buffer.from(await f.bytes())))).toString('latin1');
+    expect(await all(await readFile(sample(name))), name).toContain('Secret');
+    const made = await clean(name);
+    expect(made.note).toBe('Hidden details removed. Comments and tracked changes are still there, without names.');
+    const text = await all(made.data);
+    expect(text, name).not.toContain('Secret');
+    expect(text, name).toContain('a remark');
+    expect((await convert(page, { name, mimeType: '', buffer: made.data }, 'Plain text')).data.toString()).toContain('Hello from Word');
+  }
 });

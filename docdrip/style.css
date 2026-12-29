@@ -46,6 +46,12 @@ li small.bad{color:#9c2f14;font-weight:600}
 li label{display:flex;align-items:center;gap:10px}
 select{min-height:44px;min-width:132px;padding:0 10px;border:2px solid var(--espresso);border-radius:0;background:var(--cream);color:var(--espresso);font:700 16px 'Inter Tight','Helvetica Neue',Helvetica,Arial,sans-serif}
 .remove{width:44px;height:44px;border:0;background:none;color:inherit;font:700 24px/1 Arial,sans-serif;cursor:pointer}
+.remove:disabled{opacity:.35;cursor:default}
+.order{flex:none!important;display:flex}
+.which{flex-basis:100%;font-size:16px}
+.pages{width:150px;min-height:44px;padding:0 10px;border:2px solid var(--espresso);border-radius:0;background:var(--cream);color:var(--espresso);font:600 16px 'Inter Tight','Helvetica Neue',Helvetica,Arial,sans-serif}
+.join{display:flex;align-items:center;gap:12px;min-height:44px;font-weight:600;cursor:pointer}
+.join input{width:22px;height:22px;flex:none;accent-color:var(--espresso)}
 .save{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:#8a4519}
 
 .row,.total{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;font-size:17px}
