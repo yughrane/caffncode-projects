@@ -4,6 +4,9 @@ import { zip } from './zip.js';
 import { Problem, forget, getPandoc, getTypst, openPdf, prepare } from './engine.js';
 import { cleanFile, cleanJpeg } from './clean.js';
 import { changePdf, countPages, joinPdf, pdfToPictures, pictureTo } from './pictures.js';
+import { PICTURES } from './formats.js';
+import { toSlides } from './slides.js';
+import { findTables, readCsv, saveTables, writeCsv } from './tables.js';
 
 /* ── Reading ── */
 const words = (text) => text.split(/[^\S\u00a0]+/).filter(Boolean).flatMap((word, i) => (i ? [{ t: 'Space' }, { t: 'Str', c: word }] : [{ t: 'Str', c: word }]));
@@ -58,7 +61,39 @@ async function readPdf(bytes, report) {
   return blocks.map((b) => (b.level ? { t: 'Header', c: [b.level, ['', [], []], words(b.text)] } : { t: 'Para', c: words(b.text) }));
 }
 
-const READERS = { docx: 'docx', odt: 'odt', epub: 'epub', rtf: 'rtf', html: 'html', md: 'markdown+lists_without_preceding_blankline+autolink_bare_uris' };
+// Pandoc's own names, where they differ from DocDrip's.
+const READERS = { md: 'markdown+lists_without_preceding_blankline+autolink_bare_uris', tsv: 'csv' };
+const PACKED = ['docx', 'odt', 'epub', 'rtf', 'xlsx', 'pptx'];
+const REFERENCES = ['bibtex', 'ris', 'csljson', 'endnotexml'];
+
+// Some endings are shared by different kinds of file, so these look inside.
+function lookInside(from, text) {
+  if (from === 'xml') {
+    const root = text.replace(/<\?.*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>[]*(\[[\s\S]*?\])?[^>]*>/g, '').match(/<([\w:.-]+)([^>]*)/) ?? [];
+    const name = root[1]?.split(':').pop();
+    if (name === 'FictionBook') return 'fb2';
+    if (name === 'opml' || name === 'html') return name;
+    if (name === 'xml' && /<records>/.test(text)) return 'endnotexml';
+    if (/docbook/i.test(root[2]) || /<!DOCTYPE[^>]*docbook/i.test(text)) return 'docbook';
+    if (name === 'article') return /<(front|article-meta|journal-meta)\b/.test(text) ? 'jats' : 'docbook';
+    if (name === 'book') return /<(book-meta|book-body)\b/.test(text) ? 'bits' : 'docbook';
+    if (name === 'chapter' || name === 'section') return 'docbook';
+    throw new Problem('This XML file is not a kind of document that DocDrip knows.');
+  }
+  if (from === 'json') {
+    let data = null;
+    try { data = JSON.parse(text); } catch { /* explained below */ }
+    if (data?.nbformat) return 'ipynb';
+    if (Array.isArray(data) && data.length && data.every((item) => item?.type && item.id !== undefined)) return 'csljson';
+    throw new Problem('This JSON file is not a notebook or a list of references, which are the kinds DocDrip knows.');
+  }
+  if (from === 'man' || from === 'mdoc') {
+    if (/^\.\s*(Dd|Sh)\b/m.test(text)) return 'mdoc';
+    if (/^\.\s*(TH|SH)\b/m.test(text)) return 'man';
+    throw new Problem('This file is not a manual page, which is what the end of its name says.');
+  }
+  return from;
+}
 const VERSION = [1, 23, 1];
 
 // Every document becomes Pandoc's own tree first, so one set of rules covers all formats.
@@ -67,9 +102,14 @@ async function read(file, from, report) {
   if (from === 'pdf') return { doc: { 'pandoc-api-version': VERSION, meta: {}, blocks: await readPdf(bytes, report) }, media: {} };
   if (from === 'txt') return { doc: { 'pandoc-api-version': VERSION, meta: {}, blocks: readText(decode(bytes)) }, media: {} };
   const engine = await getPandoc(report);
-  const text = from === 'md' || from === 'html';
+  let content = file;
+  if (!PACKED.includes(from)) {
+    content = decode(bytes);
+    from = lookInside(from, content);
+    if (from === 'csv' || from === 'tsv') content = writeCsv(readCsv(content, from === 'tsv'));
+  }
   const input = `in.${from}`;
-  const out = await engine.convert({ from: READERS[from], to: 'json', 'input-files': [input], 'extract-media': 'media' }, null, { [input]: text ? decode(bytes) : file });
+  const out = await engine.convert({ from: READERS[from] ?? from, to: 'json', citeproc: REFERENCES.includes(from), 'input-files': [input], 'extract-media': 'media' }, null, { [input]: content });
   if (!out.stdout) throw new Problem('This file looks damaged, or is not the kind its name says.');
   // Short names without folders, which Pandoc and Typst both find again.
   const media = {}, renamed = new Map();
@@ -86,6 +126,7 @@ async function read(file, from, report) {
     if (node?.t === 'Image') node.c[2][0] = renamed.get(node.c[2][0].replace(/^\.\//, '')) ?? node.c[2][0];
     return node;
   });
+  if (REFERENCES.includes(from)) doc.meta = {}; // the list itself is in the text now
   return { doc, media };
 }
 
@@ -100,25 +141,79 @@ function tidy(doc, usable) {
     if (Array.isArray(node)) return node.map(walk);
     if (!node || typeof node !== 'object') return node;
     if (node.t === 'Image' && !usable(node.c[2][0])) { lost++; return { t: 'Span', c: [['', [], []], walk(node.c[1])] }; }
-    if (node.t === 'Span' && node.c[0][1].includes('placeholder')) lost++; // Pandoc puts these where it found no picture
+    if (node.t === 'Span' && node.c[0][1].includes('placeholder')) { lost++; return { t: 'Span', c: [['', [], []], walk(node.c[1])] }; } // Pandoc puts these where it found no picture
     if ((node.t === 'Str' || node.t === 'Code' || node.t === 'CodeBlock') && !letter) letter = JSON.stringify(node.c).match(PDF_LETTERS)?.[0] ?? null;
     return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, walk(value)]));
   };
   return { doc: { ...doc, meta: walk(doc.meta), blocks: walk(doc.blocks) }, lost, letter };
 }
 
+// loose: pictures stay separate files, so the result is zipped with them. bare: written without a title of its own.
 const WRITERS = {
-  docx: { to: 'docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
-  odt: { to: 'odt', type: 'application/vnd.oasis.opendocument.text' },
-  epub: { to: 'epub', type: 'application/epub+zip' },
-  rtf: { to: 'rtf', type: 'application/rtf' },
-  html: { to: 'html', type: 'text/html' },
-  md: { to: 'gfm+footnotes', type: 'text/markdown' },
-  txt: { to: 'plain', type: 'text/plain' },
+  docx: { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+  odt: { type: 'application/vnd.oasis.opendocument.text' },
+  epub: { type: 'application/epub+zip' },
+  rtf: { type: 'application/rtf' },
+  html: { type: 'text/html' },
+  md: { to: 'gfm+footnotes', type: 'text/markdown', loose: true, bare: true },
+  txt: { to: 'plain', bare: true },
+  pptx: { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', note: 'A new slide starts at each heading.' },
+  latex: { ext: 'tex', loose: true },
+  typst: { ext: 'typ', loose: true },
+  ipynb: { type: 'application/x-ipynb+json' },
+  rst: { loose: true },
+  asciidoc: { ext: 'adoc', loose: true },
+  org: { loose: true },
+  djot: { ext: 'dj', loose: true, bare: true },
+  mediawiki: { ext: 'wiki', loose: true, bare: true },
+  dokuwiki: { ext: 'txt', loose: true, bare: true },
+  jira: { ext: 'txt', loose: true, bare: true },
+  textile: { loose: true, bare: true },
+  muse: { loose: true },
+  t2t: { loose: true, bare: true },
+  haddock: { ext: 'txt', loose: true, bare: true },
+  man: { ext: '1' },
+  docbook: { ext: 'xml', to: 'docbook5', type: 'application/xml', loose: true },
+  jats: { ext: 'xml', type: 'application/xml', loose: true },
+  opml: { type: 'text/x-opml', note: 'An outline: headings, with the text as notes.' },
+  fb2: { type: 'application/x-fictionbook+xml' },
+  fodt: { type: 'application/vnd.oasis.opendocument.text-flat-xml' },
+};
+const SOURCE_NOTES = {
+  pdf: 'Text only, as it came from a PDF.',
+  xlsx: 'Cell values only, without colours, charts or number formats.',
+  pptx: 'Text, tables and pictures, without the slide design.',
 };
 
+// Typst keeps a table on one page unless told otherwise. A table that is too wide gets smaller letters, down to half size.
+const TABLES = `#show figure.where(kind: table): set block(breakable: true)
+#show figure.where(kind: table): it => layout(space => {
+  let part = calc.max(0.5, calc.min(1, space.width / calc.max(1pt, measure(it).width)))
+  set text(size: 1em * part)
+  set table(inset: 6pt * part)
+  it
+})`;
+// A wide sheet gets a wider page, as a table that runs into itself can't be read.
+function sheetPage(doc) {
+  const wide = Math.max(0, ...findTables(doc.blocks).map(({ rows }) => rows[0].reduce((sum, _, i) => sum + 14 + 6 * rows.reduce((most, r) => Math.max(most, Math.min(40, r[i].length)), 0), 0)));
+  if (wide <= 440) return null;
+  const width = Math.max(842, Math.round(wide * 0.6) + 100);
+  return `width: ${width}pt, height: ${Math.round(width / Math.SQRT2)}pt`;
+}
+// The title, authors and summary as ordinary text, for kinds of file with no place for them.
+function titleBlocks({ title, author, date, abstract }) {
+  const inlines = (m) => (m?.t === 'MetaInlines' ? m.c : m?.t === 'MetaString' ? words(m.c) : m?.t === 'MetaBlocks' ? m.c.flatMap((b) => (b.t === 'Para' || b.t === 'Plain' ? b.c : [])) : []);
+  const names = (author?.t === 'MetaList' ? author.c : [author]).map(inlines).filter((n) => n.length);
+  const line = (c) => (c.length ? [{ t: 'Para', c }] : []);
+  return [
+    ...(inlines(title).length ? [{ t: 'Header', c: [1, ['', [], []], inlines(title)] }] : []),
+    ...line(names.flatMap((n, i) => (i ? [{ t: 'Str', c: ',' }, { t: 'Space' }, ...n] : n))),
+    ...line(inlines(date)),
+    ...(abstract?.t === 'MetaBlocks' ? abstract.c : line(inlines(abstract))),
+  ];
+}
+
 const CHANGES = ['split', 'pick', 'right', 'left', 'over'];
-const PICTURES = ['jpg', 'png', 'webp', 'gif', 'svg', 'heic', 'tiff', 'bmp', 'avif'];
 
 async function convert({ file, from, to, pages }, report) {
   if (to === 'clean') return cleanFile(file, from, report);
@@ -129,13 +224,23 @@ async function convert({ file, from, to, pages }, report) {
 }
 
 async function convertDocument(file, from, to, report) {
+  const sheet = to === 'csv' || to === 'xlsx';
+  // A CSV that becomes a spreadsheet goes straight there, so that every space in it stays.
+  if (sheet && (from === 'csv' || from === 'tsv')) {
+    const rows = readCsv(decode(new Uint8Array(await file.arrayBuffer())), from === 'tsv');
+    return saveTables(rows.length ? [{ name: file.name.replace(/\.[^.]+$/, ''), rows }] : [], to);
+  }
   const source = await read(file, from, report);
+  if (sheet) {
+    const made = await saveTables(findTables(source.doc.blocks), to);
+    return { ...made, note: [SOURCE_NOTES[from] ?? 'Tables only, without the rest of the document.', made.note].filter(Boolean).join(' ') };
+  }
   const usable = (path) => Object.hasOwn(source.media, path) && (to !== 'pdf' || PDF_PICTURES.test(path));
   let { doc, lost, letter } = tidy(source.doc, usable);
   const engine = await getPandoc(report);
   const title = file.name.replace(/\.[^.]+$/, '');
   const explain = (...more) => [
-    from === 'pdf' && 'Text only, as it came from a PDF.',
+    SOURCE_NOTES[from],
     lost && (lost === 1 ? '1 picture could not be included.' : `${lost} pictures could not be included.`),
     ...more,
   ].filter(Boolean).join(' ');
@@ -146,9 +251,10 @@ async function convertDocument(file, from, to, report) {
       compiler.add_source('/main.typ', typst);
       try { return compiler.compile('/main.typ', undefined, 'pdf', 2).result; } catch (e) { console.warn(e); return null; }
     };
+    const size = ['xlsx', 'csv', 'tsv'].includes(from) && sheetPage(doc);
     const make = async () => {
-      const { stdout } = await engine.convert({ from: 'json', to: 'typst', standalone: true, variables: { mainfont: 'Noto Sans', papersize: 'a4' }, 'input-files': ['in.json'] }, null, { 'in.json': JSON.stringify(doc), ...source.media });
-      return print(stdout.replace('justify: true', 'justify: false'));
+      const { stdout } = await engine.convert({ from: 'json', to: 'typst', standalone: true, variables: { mainfont: 'Noto Sans', papersize: 'a4', 'header-includes': TABLES }, 'input-files': ['in.json'] }, null, { 'in.json': JSON.stringify(doc), ...source.media });
+      return print(stdout.replace('justify: true', 'justify: false').replace('paper: paper,\n    margin: margin', (as) => (size ? `${size}, margin: 50pt` : as)));
     };
     compiler.reset();
     compiler.reset_shadow();
@@ -164,19 +270,22 @@ async function convertDocument(file, from, to, report) {
     return { blob: new Blob([result], { type: 'application/pdf' }), ext: 'pdf', note: explain(letter && `PDFs from DocDrip can't show some characters in this document, such as “${letter}”. Try Word instead.`) };
   }
 
-  const writer = WRITERS[to], name = `out.${to}`;
+  const writer = WRITERS[to], ext = writer.ext ?? to, name = `out.${ext}`;
   if (to === 'epub' && !doc.meta.title) doc.meta.title = { t: 'MetaInlines', c: words(title) };
+  // These kinds have no place for a title, so it goes on top. A web page's title is usually in its text already.
+  if (writer.bare && from !== 'html' && from !== 'epub') doc.blocks.unshift(...titleBlocks(doc.meta));
+  if (to === 'pptx') doc.blocks = toSlides(doc.blocks);
   const out = await engine.convert({
-    from: 'json', to: writer.to, standalone: to !== 'md' && to !== 'txt', 'embed-resources': to === 'html', wrap: 'none',
-    variables: { pagetitle: title }, 'input-files': ['in.json'], 'output-file': name,
+    from: 'json', to: writer.to ?? to, standalone: !writer.bare, 'embed-resources': to === 'html', wrap: 'none', 'slide-level': 1, 'html-math-method': { method: 'mathml' },
+    variables: { pagetitle: title, ...(to === 'typst' && { 'header-includes': TABLES }) }, 'input-files': ['in.json'], 'output-file': name,
   }, null, { 'in.json': JSON.stringify(doc), ...source.media });
   const made = out.files[name];
   if (!made) throw new Problem('This document could not be converted. It may hold nothing but pictures.');
   const pictures = Object.entries(source.media);
-  if (to === 'md' && pictures.length) {
-    return { blob: await zip([[`${title}.md`, made], ...pictures]), ext: 'zip', note: explain('Zipped with its pictures.') };
+  if (writer.loose && pictures.length) {
+    return { blob: await zip([[`${title}.${ext}`, made], ...pictures]), ext: 'zip', note: explain('Zipped with its pictures.', writer.note) };
   }
-  return { blob: new Blob([made], { type: writer.type }), ext: to, note: explain() };
+  return { blob: new Blob([made], { type: writer.type ?? 'text/plain' }), ext, note: explain(writer.note) };
 }
 
 /* ── Requests from the page, one at a time ── */

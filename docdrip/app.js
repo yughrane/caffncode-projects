@@ -1,21 +1,10 @@
 // The page: the list of files and its buttons. worker.js does the converting.
 import { zip } from './zip.js';
+import { FROM, choices } from './formats.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX = 50 * 1024 * 1024;
-const FROM = { docx: 'docx', odt: 'odt', md: 'md', markdown: 'md', html: 'html', htm: 'html', epub: 'epub', rtf: 'rtf', txt: 'txt', pdf: 'pdf',
-  jpg: 'jpg', jpeg: 'jpg', png: 'png', webp: 'webp', gif: 'gif', svg: 'svg', heic: 'heic', heif: 'heic', tif: 'tiff', tiff: 'tiff', bmp: 'bmp', avif: 'avif' };
-const TO = [['pdf', 'PDF'], ['docx', 'Word'], ['md', 'Markdown'], ['html', 'Web page'], ['epub', 'EPUB'], ['odt', 'OpenDocument'], ['rtf', 'Rich text'], ['txt', 'Plain text']];
-const PICTURES = ['jpg', 'png', 'webp', 'gif', 'svg', 'heic', 'tiff', 'bmp', 'avif'];
-const CLEAN = ['clean', 'No hidden details'];
-const CHANGES = [['pick', 'Only some pages'], ['split', 'One PDF per page'], ['right', 'Turned right'], ['left', 'Turned left'], ['over', 'Upside down'], CLEAN];
-// What a kind of file can become: other kinds, and changes that keep its kind.
-function choices(from) {
-  if (PICTURES.includes(from)) return [[['pdf', 'PDF'], ['jpg', 'JPG'], ['png', 'PNG']].filter(([key]) => key !== from), ['jpg', 'png', 'webp'].includes(from) ? [CLEAN] : []];
-  if (from === 'pdf') return [[...TO.slice(1), ['jpg', 'Pictures (JPG)'], ['png', 'Pictures (PNG)']], CHANGES];
-  return [TO.filter(([key]) => key !== from), from === 'docx' || from === 'odt' ? [CLEAN] : []];
-}
-const label = (f) => TO.find(([key]) => key === f.to)?.[1] ?? f.name.split('.').pop().toUpperCase();
+const label = (f) => choices(f.from).flatMap(([, list]) => list).find(([key]) => key === f.to && !['clean', 'pick', 'split', 'right', 'left', 'over'].includes(key))?.[1].replace(/ \(.*/, '') ?? f.name.split('.').pop().toUpperCase();
 
 let files = [];      // { id, file, from, to, pages, count, state: 'waiting' | 'working' | 'done' | 'failed', note, name, blob, url }
 let stage = 'order'; // order, working, ready
@@ -111,6 +100,28 @@ function move(f, by) {
   (buttons[by < 0 ? 0 : 1].disabled ? buttons[by < 0 ? 1 : 0] : buttons[by < 0 ? 0 : 1]).focus();
 }
 
+const options = (list) => list.map(([key, text]) => el('option', { value: key, textContent: text }));
+const menu = (groups) => (groups.length > 1 ? groups.map(([name, list]) => el('optgroup', { label: name }, ...options(list))) : options(groups[0][1]));
+const keys = (f) => choices(f.from).flatMap(([, list]) => list.map(([key]) => key));
+
+// One choice for the whole order. Only what every file can become is offered; a file that is that kind already doesn't count.
+function drawAll(joining) {
+  const able = (key) => files.every((f) => f.from === key || keys(f).includes(key)) && files.some((f) => f.from !== key);
+  const groups = files.length < 2 ? [] : [...new Map(files.flatMap((f) => choices(f.from)).flatMap(([name, list]) => list.map((o) => [o[0], [name, o]]))).values()].filter(([, [key]]) => key !== 'pick' && able(key));
+  $('all').hidden = stage !== 'order' || joining || !groups.length;
+  const names = [...new Set(groups.map(([name]) => name))];
+  $('every').replaceChildren(el('option', { value: '', textContent: 'Choose' }), ...names.map((name) => el('optgroup', { label: name }, ...options(groups.filter(([g]) => g === name).map(([, o]) => o)))));
+  const same = files[0]?.to;
+  $('every').value = files.every((f) => f.to === same) && groups.some(([, [key]]) => key === same) ? same : '';
+}
+$('every').onchange = () => {
+  const to = $('every').value;
+  if (!to) return;
+  files.forEach((f) => { if (keys(f).includes(to)) f.to = to; });
+  problem('');
+  draw();
+};
+
 function draw() {
   const joining = stage !== 'ready' && files.length > 1 && $('joined').checked;
   $('files').replaceChildren(...files.map((f) => {
@@ -118,9 +129,8 @@ function draw() {
     const li = el('li', {}, el('div', {}, el('b', { textContent: f.name || f.file.name }), el('small', { textContent: note, className: f.state === 'failed' ? 'bad' : '' })));
     li.dataset.id = f.id;
     if (stage === 'order') {
-      const [kinds, changes] = choices(f.from), options = (list) => list.map(([key, text]) => el('option', { value: key, textContent: text }));
-      const select = el('select', { onchange: () => { f.to = select.value; problem(''); if (f.to === 'pick') count(f); draw(); document.querySelector(`[data-id="${f.id}"] ${f.to === 'pick' ? '.pages' : 'select'}`).focus(); } },
-        ...(changes.length ? [el('optgroup', { label: 'Change to' }, ...options(kinds)), el('optgroup', { label: 'Same file' }, ...options(changes))] : options(kinds)));
+            const select = el('select', { onchange: () => { f.to = select.value; problem(''); if (f.to === 'pick') count(f); draw(); document.querySelector(`[data-id="${f.id}"] ${f.to === 'pick' ? '.pages' : 'select'}`).focus(); } },
+        ...menu(choices(f.from)));
       select.value = f.to;
       select.setAttribute('aria-label', `Convert ${f.file.name} to`);
       const remove = small('×', `Remove ${f.file.name}`, () => { files = files.filter((x) => x !== f); draw(); $('file').focus(); });
@@ -138,6 +148,7 @@ function draw() {
 
   const done = files.filter((f) => f.state === 'done');
   $('drop').hidden = stage !== 'order';
+  drawAll(joining);
   $('join').hidden = stage !== 'order' || files.length < 2;
   if (stage === 'order') {
     status(files.length ? plural(files.length) : 'No files yet');
@@ -151,13 +162,14 @@ function draw() {
 }
 
 /* ── Choosing ── */
+const OLD = { doc: 'Word', xls: 'Excel', ppt: 'PowerPoint' };
 function add(list) {
   if (stage !== 'order') return;
   const refused = [];
   for (const file of list) {
     const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
     const from = Object.hasOwn(FROM, ext) ? FROM[ext] : null;
-    if (ext === 'doc') refused.push(`${file.name} is an old Word file. Open it in Word and save it as .docx first.`);
+    if (Object.hasOwn(OLD, ext)) refused.push(`${file.name} is an old ${OLD[ext]} file. Open it in ${OLD[ext]} and save it as .${ext}x first.`);
     else if (!from) refused.push(`DocDrip can't read ${file.name}.`);
     else if (file.size > MAX) refused.push(`${file.name} is over 50 MB, which is too big to convert in a browser.`);
     else if (!file.size) refused.push(`${file.name} is empty.`);

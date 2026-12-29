@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>DocDrip · CaffnCode</title>
-  <meta name="description" content="Convert Word, PDF, photos, Markdown and more, and join, split or turn PDFs, without uploading them. DocDrip does the work on your own device."/>
+  <meta name="description" content="Convert Word, PDF, Excel, PowerPoint, photos and more, and join, split or turn PDFs, without uploading them. DocDrip does the work on your own device."/>
   <meta name="theme-color" content="#fdf6f0"/>
   <link rel="icon" href="icon.svg" type="image/svg+xml"/>
   <link rel="stylesheet" href="style.css"/>
@@ -23,12 +23,13 @@
   <section class="ticket" aria-label="Your order">
     <div class="body">
       <div class="drop" id="drop">
-        <div><strong>Drop files here</strong><span>PDF, Word, photos, Markdown, OpenDocument, EPUB, web pages, rich text or plain text</span></div>
+        <div><strong>Drop files here</strong><span>PDF, Word, Excel, PowerPoint, photos, EPUB, Markdown, web pages and many more</span></div>
         <label class="btn light" for="file">Choose files</label>
-        <input type="file" id="file" multiple accept=".docx,.pdf,.md,.markdown,.odt,.epub,.html,.htm,.rtf,.txt,.jpg,.jpeg,.png,.webp,.gif,.svg,.heic,.heif,.tif,.tiff,.bmp,.avif"/>
+        <input type="file" id="file" multiple/>
       </div>
       <p class="problem" id="problem" role="alert" hidden></p>
       <ul id="files"></ul>
+      <label class="all" id="all" hidden>Turn all of them into <select id="every"></select></label>
       <label class="join" id="join" hidden><input type="checkbox" id="joined"/>Join them into one PDF, in this order</label>
       <div class="row"><span>Sent to a server</span><strong>Nothing</strong></div>
       <div class="total">
@@ -37,6 +38,17 @@
       </div>
       <div class="bar" id="bar" hidden><div></div></div>
       <p class="small">PDFs can also be joined, split, turned, or saved as pictures. “No hidden details” takes out names and photo locations. Changing a document to another kind can shift its layout, and PDFs give up their text only.</p>
+      <details>
+        <summary>Every kind of file DocDrip reads</summary>
+        <dl>
+          <dt>Documents</dt><dd>PDF, Word (docx), OpenDocument (odt, fodt), EPUB, FictionBook, web pages, rich text, plain text</dd>
+          <dt>Sheets and slides</dt><dd>Excel (xlsx), CSV, TSV, PowerPoint (pptx)</dd>
+          <dt>Pictures</dt><dd>JPG, PNG, WebP, GIF, SVG, HEIC, TIFF, BMP, AVIF</dd>
+          <dt>Writing and code</dt><dd>Markdown, Jupyter notebooks, LaTeX, Typst, reStructuredText, AsciiDoc, Org mode, Djot, manual pages, Perl POD</dd>
+          <dt>Wikis</dt><dd>MediaWiki, DokuWiki, Jira, Textile, Creole, Vimwiki, TWiki, TikiWiki, Muse, txt2tags</dd>
+          <dt>Publishing and references</dt><dd>DocBook, JATS, BITS, OPML, BibTeX, RIS, CSL JSON, EndNote XML</dd>
+        </dl>
+      </details>
     </div>
   </section>
 </main>

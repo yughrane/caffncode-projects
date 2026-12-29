@@ -302,3 +302,86 @@ test('takes the hidden details out and leaves the contents', async ({ page }) =>
     expect((await convert(page, { name, mimeType: '', buffer: made.data }, 'Plain text')).data.toString()).toContain('Hello from Word');
   }
 });
+
+const typed = (name, text) => ({ name, mimeType: '', buffer: Buffer.from(text) });
+const inside = async (data) => Object.fromEntries(await Promise.all((await unzip(new Blob([data]))).map(async (e) => [e.name, new TextDecoder().decode(await e.bytes())])));
+
+test('reads wikis, code, publishing files and reference lists', async ({ page }) => {
+  const errors = await open(page);
+  for (const [name, text, ...found] of [
+    ['a.tex', '\\title{Paper}\\author{Ann}\\begin{document}\\maketitle\\section{One}Some \\textbf{bold}.\\end{document}', 'Paper', 'Ann', 'Some bold.'],
+    ['a.rst', 'One\n===\n\n* second', 'One', '- second'],
+    ['a.org', '* One\n/slanted/', 'One', 'slanted'],
+    ['a.adoc', '== One\n\n*bold*', 'One', 'bold'],
+    ['a.typ', '= One\n*bold*', 'One', 'bold'],
+    ['a.wiki', "== One ==\n'''bold'''", 'One', 'bold'],
+    ['a.ipynb', JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ cell_type: 'markdown', id: 'a', metadata: {}, source: ['# One'] }] }), 'One'],
+    ['a.xml', '<article xmlns="http://docbook.org/ns/docbook"><title>One</title><para>words</para></article>', 'One', 'words'],
+    ['a.opml', '<opml version="2.0"><body><outline text="One"/></body></opml>', 'One'],
+    ['a.1', '.TH A 1\n.SH NAME\none \\- a tool', 'NAME', 'a tool'],
+    ['a.bib', '@book{k,author={Knuth, Donald},title={The Art},year={1968}}', 'Knuth, Donald. 1968. The Art.'],
+    ['a.json', '[{"id":"a","type":"book","title":"The Art","author":[{"family":"Knuth"}]}]', 'Knuth', 'The Art'],
+  ]) {
+    const made = await convert(page, typed(name, text), 'Plain text');
+    for (const word of found) expect(made.data?.toString() ?? made.note, name).toContain(word);
+  }
+  for (const [name, text, why] of [['b.json', '{"a":1}', 'JSON'], ['b.xml', '<a/>', 'XML'], ['report.2', 'second go', 'manual page']]) expect((await convert(page, typed(name, text), 'PDF')).note).toContain(why);
+  expect(errors).toEqual([]);
+});
+
+test('writes wikis, code and publishing files', async ({ page }) => {
+  await open(page);
+  for (const [to, name, sign] of [['LaTeX', 'a.tex', '\\section{One}'], ['Typst', 'a.typ', '= One'], ['reStructuredText', 'a.rst', '**bold**'], ['MediaWiki', 'a.wiki', "'''bold'''"], ['Jira', 'a.txt', '*bold*'], ['Man page', 'a.1', '.SH One'], ['Jupyter notebook', 'a.ipynb', '"nbformat"'], ['DocBook', 'a.xml', '<title>One</title>'], ['FictionBook', 'a.fb2', '<FictionBook']]) {
+    const made = await convert(page, md('# One\n\n**bold**\n', 'a.md'), to);
+    expect(made.name).toBe(name);
+    expect(made.data.toString(), to).toContain(sign);
+  }
+});
+
+test('turns CSV into Excel and back, and keeps codes and long numbers as text', async ({ page }) => {
+  await open(page);
+  const made = await convert(page, typed('prices.csv', '"Name; first";Code;Price\n"a  b ""q""";007;3.5\nनमस्ते;12345678901234567890;-2\nshort'), 'Excel (tables only)');
+  expect(made.name).toBe('prices.xlsx');
+  const sheet = (await inside(made.data))['xl/worksheets/sheet1.xml'];
+  expect(sheet).toContain('<v>3.5</v>');
+  expect(sheet).toContain('>007</t>');
+  const back = await convert(page, typed(made.name, made.data), 'CSV (tables only)');
+  expect(back.data.toString()).toBe('\ufeffName; first,Code,Price\r\n"a b ""q""",007,3.5\r\nनमस्ते,12345678901234567890,-2\r\nshort,,\r\n');
+  const two = await convert(page, md('# North\n\n| a |\n|---|\n| 1 |\n\n# South\n\n| b |\n|---|\n| 2 |\n'), 'CSV (tables only)');
+  expect(Object.keys(await inside(two.data))).toEqual(['North.csv', 'South.csv']);
+  expect((await convert(page, md('no tables'), 'Excel (tables only)')).note).toContain('no tables');
+});
+
+test('spreads long documents over slides, and reads them back', async ({ page }) => {
+  await open(page);
+  const made = await convert(page, md(`# Trip\n\n${'A sentence about beans. '.repeat(100)}\n\n| a |\n|---|\n${'| cell |\n'.repeat(30)}\n![A dot](data:image/png;base64,${DOT})\n`), 'PowerPoint');
+  const parts = await inside(made.data);
+  const slides = Object.entries(parts).filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name)).map(([, text]) => text);
+  expect(slides.length).toBeGreaterThan(7);
+  for (const slide of slides) expect(slide.replace(/<[^>]+>/g, '').length).toBeLessThan(800);
+  expect(Object.keys(parts).some((name) => name.startsWith('ppt/media/'))).toBe(true);
+  const back = (await convert(page, typed('a.pptx', made.data), 'Plain text')).data.toString();
+  expect(back.replace(/\s+/g, ' ').match(/A sentence about beans\./g)).toHaveLength(100);
+  expect(back.match(/cell/g)).toHaveLength(30);
+});
+
+test('PDFs carry long tables on to the next page, and wide sheets get a wide page', async ({ page }) => {
+  await open(page);
+  const long = await convert(page, md(`| a |\n|---|\n${'| cell |\n'.repeat(150)}`), 'PDF');
+  expect((await PDFDocument.load(long.data)).getPageCount()).toBeGreaterThan(2);
+  const wide = await convert(page, typed('w.csv', Array(5).fill(Array(20).fill('some words').join(',')).join('\n')), 'PDF');
+  const { width, height } = (await PDFDocument.load(wide.data)).getPage(0).getSize();
+  expect(width).toBeGreaterThan(height);
+});
+
+test('sets one format for the whole order', async ({ page }) => {
+  await open(page);
+  const every = page.getByLabel('Turn all of them into');
+  await page.locator('#file').setInputFiles([md(), typed('a.csv', 'a,b\n1,2')]);
+  await every.selectOption({ label: 'Word' });
+  expect(await page.locator('#files select').evaluateAll((all) => all.map((s) => s.value))).toEqual(['docx', 'docx']);
+  await every.selectOption({ label: 'Markdown' }); // the Markdown file keeps its own choice
+  expect(await page.locator('#files select').evaluateAll((all) => all.map((s) => s.value))).toEqual(['docx', 'md']);
+  await page.locator('#file').setInputFiles([{ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(DOT, 'base64') }]);
+  expect(await every.locator('option').allTextContents()).toEqual(['Choose', 'PDF']); // all that these three have in common
+});
