@@ -163,7 +163,7 @@ test('can be stopped before the converter has started', async ({ page }) => {
 
 test('knows the real size of each engine file, and credits CaffnCode', async ({ page }) => {
   const sizes = [...(await readFile(root + 'engine.js', 'utf8')).matchAll(/'([\w.-]+)': (\d+)/g)];
-  expect(sizes).toHaveLength(19);
+  expect(sizes).toHaveLength(23);
   for (const [, name, size] of sizes) expect((await stat(`${root}engine/1/${name}`)).size, name).toBe(+size);
   await open(page);
   await expect(page.locator('footer .cc-credit')).toHaveAttribute('href', 'https://verification.caffncode.com/?site=docdrip.caffncode.com');
@@ -383,5 +383,28 @@ test('sets one format for the whole order', async ({ page }) => {
   await every.selectOption({ label: 'Markdown' }); // the Markdown file keeps its own choice
   expect(await page.locator('#files select').evaluateAll((all) => all.map((s) => s.value))).toEqual(['docx', 'md']);
   await page.locator('#file').setInputFiles([{ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(DOT, 'base64') }]);
-  expect(await every.locator('option').allTextContents()).toEqual(['Choose', 'PDF']); // all that these three have in common
+  expect(await every.locator('option').allTextContents()).toEqual(['Choose', 'PDF', 'Word', 'Web page', 'EPUB', 'OpenDocument', 'Rich text', 'Plain text', 'Excel (tables only)', 'CSV (tables only)', 'Markdown']); // all that these three have in common
+});
+
+test('reads scans and photos: English, Hindi, tables, and pages on their side or upside down', async ({ page }) => {
+  const errors = await open(page);
+  const made = await convert(page, sample('scanned.pdf'), 'Plain text');
+  expect(made.note).toBe('Read from a picture, so check names and numbers.');
+  const text = made.data.toString().replace(/ +/g, ' ');
+  for (const words of ['Rental agreement', 'between Asha Patil, the owner, and Ravi Kumar', 'Pay electricity and water bills on time.', 'Deposit 55,500', 'किराया समझौता', 'रुपये है, जो हर महीने की पाँच तारीख', 'the notice period is']) expect(text).toContain(words);
+  for (const name of ['scan-side.jpg', 'scan-down.jpg']) expect((await convert(page, sample(name), 'Plain text')).data.toString(), name).toContain('between Asha Patil, the owner');
+  const sheet = await convert(page, sample('scan-side.jpg'), 'CSV (tables only)');
+  expect(sheet.data.toString()).toContain('Deposit,"55,500"');
+  expect((await convert(page, { name: 'dot.png', mimeType: '', buffer: Buffer.from(DOT, 'base64') }, 'Word')).note).toContain('no words');
+  expect(errors).toEqual([]);
+});
+
+test('makes a scan searchable, with the words where they stand', async ({ page }) => {
+  await open(page);
+  const made = await convert(page, sample('scan-side.jpg'), 'Searchable PDF');
+  expect(made.name).toBe('scan-side-searchable.pdf');
+  const text = await convert(page, typed('a.pdf', made.data), 'Plain text');
+  expect(text.note).toContain('Text only'); // the words are in the file now, so nothing is read from the picture
+  expect(text.data.toString()).toContain('Rental agreement');
+  expect((await convert(page, typed('a.pdf', made.data), 'Searchable PDF')).note).toContain('searched already');
 });

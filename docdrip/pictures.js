@@ -89,7 +89,7 @@ export async function loadPdf(bytes, report) {
 }
 export const countPages = async (file, report) => (await loadPdf(await file.arrayBuffer(), report)).getPageCount();
 const newPdf = async (report) => (await getPdfTools(report)).PDFDocument.create({ updateMetadata: false });
-const savePdf = async (pdf) => new Blob([await pdf.save({ updateFieldAppearances: false })], { type: 'application/pdf' });
+export const savePdf = async (pdf) => new Blob([await pdf.save({ updateFieldAppearances: false })], { type: 'application/pdf' });
 const hasForm = (pdf) => pdf.catalog.getAcroForm()?.dict.lookup(pdf.context.obj('Fields'))?.size?.() > 0;
 const FORM = 'Its form fields can no longer be filled in.';
 

@@ -30,6 +30,12 @@ libheif 1.23, by Dirk Farin and contributors, with libde265. GNU LGPL, version 3
 UTIF 3.1.0, by Photopea, and pako 1.0.11. MIT licence (pako: also zlib licence).
   Source: https://github.com/photopea/UTIF.js and https://github.com/nodeca/pako
 
+Tesseract, by Google and contributors, with Leptonica by Dan Bloomberg. Apache License 2.0 (Leptonica: BSD licence).
+  Source: https://github.com/tesseract-ocr/tesseract and https://github.com/DanBloomberg/leptonica
+  Browser version: tesseract.js-core 7.0.0, https://github.com/naptha/tesseract.js-core
+  Language files for English and Hindi: tessdata_best, https://github.com/tesseract-ocr/tessdata_best, Apache License 2.0
+  With it come libjpeg, libpng, libtiff, libwebp, giflib and zlib, each under its own free licence.
+
 Fonts
   Noto Sans and Noto Sans Devanagari, by The Noto Project Authors. SIL Open Font License 1.1.
     Source: https://github.com/notofonts/notofonts.github.io

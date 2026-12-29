@@ -6,7 +6,8 @@ OUT="$PWD/engine/1"; WORK=$(mktemp -d); mkdir -p "$OUT"
 cd "$WORK"
 npm init -y >/dev/null
 npm i --silent --ignore-scripts pandoc-wasm@1.2.0 @bjorn3/browser_wasi_shim @myriaddreamin/typst-ts-web-compiler@0.7.0 pdfjs-dist@6.5.438 esbuild@0.25.12 \
-  @cantoo/pdf-lib@2.11.1 libheif-js@1.23.7 utif@3.1.0 pako@1.0.11
+  @cantoo/pdf-lib@2.11.1 libheif-js@1.23.7 utif@3.1.0 pako@1.0.11 \
+  tesseract.js-core@7.0.0 @tesseract.js-data/eng@1.0.0 @tesseract.js-data/hin@1.0.0
 echo "export { createPandocInstance } from 'pandoc-wasm/core';" > pandoc-entry.js
 node_modules/.bin/esbuild pandoc-entry.js --bundle --format=esm --outfile="$OUT/pandoc.js"
 # Typst asks for four tiny functions as text. DocDrip's security policy forbids running text as code, so hand it real ones.
@@ -30,6 +31,11 @@ node_modules/.bin/esbuild tiff-entry.js --bundle --minify --format=esm --outfile
 echo "export { default } from './node_modules/libheif-js/libheif-wasm/libheif.js';" > heic-entry.js
 node_modules/.bin/esbuild heic-entry.js --bundle --platform=browser --format=esm --external:fs --external:path --external:crypto --external:ws --outfile="$OUT/heic.js"
 gzip -9nc node_modules/libheif-js/libheif-wasm/libheif.wasm > "$OUT/heic.wasm.gz.bin"
+# Tesseract reads the words in scans. Its language files are the accurate ones, packed small.
+echo "export { default } from './node_modules/tesseract.js-core/tesseract-core-simd-lstm.js';" > reader-entry.js
+node_modules/.bin/esbuild reader-entry.js --bundle --platform=browser --format=esm --external:fs --external:path --external:crypto --external:url --outfile="$OUT/reader.js"
+gzip -9nc node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm > "$OUT/reader.wasm.gz.bin"
+for l in eng hin; do gzip -dc "node_modules/@tesseract.js-data/$l/4.0.0_best_int/$l.traineddata.gz" | gzip -9n > "$OUT/$l.traineddata.gz.bin"; done
 # What PDF.js needs to draw pages: letter tables, the standard fonts, and readers for scanned pictures.
 # One file: the length of the list (4 bytes), the list (name: [start, length]), then the files.
 node -e '

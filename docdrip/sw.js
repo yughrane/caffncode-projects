@@ -1,6 +1,6 @@
 // Keeps DocDrip working offline. It only ever stores DocDrip's own files, never a document.
 const CACHE = 'docdrip-1'; // the same name as in engine.js
-const SHELL = ['./', 'style.css', 'app.js', 'zip.js', 'worker.js', 'engine.js', 'clean.js', 'pictures.js', 'formats.js', 'tables.js', 'slides.js', 'icon.svg', 'licences.txt',
+const SHELL = ['./', 'style.css', 'app.js', 'zip.js', 'worker.js', 'engine.js', 'clean.js', 'pictures.js', 'formats.js', 'tables.js', 'slides.js', 'scans.js', 'icon.svg', 'licences.txt',
   'fonts/inter-tight-latin-wght-normal.woff2', 'fonts/inter-tight-latin-ext-wght-normal.woff2', 'fonts/instrument-serif-latin-400-italic.woff2'];
 
 self.addEventListener('install', (e) => e.waitUntil((async () => {
