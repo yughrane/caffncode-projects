@@ -1,10 +1,11 @@
 // Lays a document out for PowerPoint. Slides don't grow, so long parts carry on over more of them.
 const ROOM = 520;  // letters that fit on a slide
 const LINE = 60;   // letters in a line
-const ROWS = 11;   // lines of table text on a slide
+const ROWS = 13;   // lines of table text on a slide
 
 const weigh = (node) => (Array.isArray(node) ? node.reduce((sum, n) => sum + weigh(n), 0) : typeof node === 'string' ? node.length : node?.t === 'Space' || node?.t === 'SoftBreak' ? 1 : node?.t === 'LineBreak' ? LINE : node && typeof node === 'object' ? weigh(node.c) : 0);
-const height = (block) => (block.t === 'BulletList' ? block.c : block.t === 'OrderedList' ? block.c[1] : null)?.reduce((sum, item) => sum + item.reduce((s, b) => s + height(b), 0), 0) ?? Math.max(LINE, weigh(block.c) + LINE / 2);
+const codeLine = (line) => Math.max(LINE, line.length);
+const height = (block) => (block.t === 'CodeBlock' ? block.c[1].split('\n').reduce((sum, line) => sum + codeLine(line), 0) : (block.t === 'BulletList' ? block.c : block.t === 'OrderedList' ? block.c[1] : null)?.reduce((sum, item) => sum + item.reduce((s, b) => s + height(b), 0), 0) ?? Math.max(LINE, weigh(block.c) + LINE / 2));
 
 // Cuts a list or a paragraph into parts that each fit.
 function cut(block) {
@@ -35,7 +36,7 @@ function cut(block) {
       return full;
     }).map((c) => ({ t: block.t, c: c[0]?.t === 'Space' ? c.slice(1) : c }));
   }
-  if (block.t === 'CodeBlock') return group(block.c[1].split('\n'), (l) => Math.max(LINE, l.length), (used) => used >= ROOM).map((lines) => ({ t: 'CodeBlock', c: [block.c[0], lines.join('\n')] }));
+  if (block.t === 'CodeBlock') return group(block.c[1].split('\n'), codeLine, (used, line) => used + codeLine(line) > ROOM).map((lines) => ({ t: 'CodeBlock', c: [block.c[0], lines.join('\n')] }));
   return [block];
 }
 function cutTable(table) {
