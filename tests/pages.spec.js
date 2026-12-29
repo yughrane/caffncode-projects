@@ -17,7 +17,7 @@ for (const path of ['/', '/clipdrop/']) {
   });
 }
 
-for (const [name, address] of [['Aurevia Gifts', 'https://aureviagifts.store'], ['DocDrip', 'https://docdrip.caffncode.com']]) {
+for (const [name, address] of [['Aurevia Gifts', 'https://aureviagifts.store'], ['DocDrip', 'https://docdrip.caffncode.com'], ['PicBrew', 'https://picbrew.caffncode.com']]) {
   test(`/ lists ${name} and links to it`, async ({ page }) => {
     await openSite(page, '/');
     const card = page.locator('a.project-card', { hasText: name });
