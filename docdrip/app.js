@@ -1,6 +1,6 @@
 // The page: the list of files and its buttons. worker.js does the converting.
 import { zip } from './zip.js';
-import { FROM, NEWER, choices } from './formats.js';
+import { FROM, NEWER, PICTURES, choices } from './formats.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX = 50 * 1024 * 1024;
@@ -152,6 +152,7 @@ function draw() {
   drawAll(joining);
   const old = stage === 'order' && extra ? files.filter((f) => NEWER[f.from]) : [];
   $('extra').hidden = !old.length;
+  $('picbrew').hidden = stage !== 'order' || !files.some((f) => PICTURES.includes(f.from));
   if (old.length) {
     const size = `${Math.round(extra / 1e6)} MB`;
     $('extra-text').textContent = `To read ${old.length === 1 ? old[0].file.name : `${old.length} of these files`}, DocDrip needs one more part. It is a ${size} download, needed only once. Your files still stay on this device.`;
