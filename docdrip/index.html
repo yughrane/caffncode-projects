@@ -29,6 +29,7 @@
       </div>
       <p class="problem" id="problem" role="alert" hidden></p>
       <ul id="files"></ul>
+      <div class="extra" id="extra" role="group" aria-label="One more part" hidden><p id="extra-text" role="status"></p><div class="actions" id="extra-actions"></div></div>
       <label class="all" id="all" hidden>Turn all of them into <select id="every"></select></label>
       <label class="join" id="join" hidden><input type="checkbox" id="joined"/>Join them into one PDF, in this order</label>
       <div class="row"><span>Sent to a server</span><strong>Nothing</strong></div>
@@ -41,13 +42,14 @@
       <details>
         <summary>Every kind of file DocDrip reads</summary>
         <dl>
-          <dt>Documents</dt><dd>PDF, Word (docx), OpenDocument (odt, fodt), EPUB, FictionBook, web pages, rich text, plain text</dd>
-          <dt>Sheets and slides</dt><dd>Excel (xlsx), CSV, TSV, PowerPoint (pptx)</dd>
+          <dt>Documents</dt><dd>PDF, Word (docx, and old doc*), OpenDocument (odt, fodt), EPUB, FictionBook, web pages, rich text, plain text</dd>
+          <dt>Sheets and slides</dt><dd>Excel (xlsx, and old xls*), CSV, TSV, PowerPoint (pptx, and old ppt*), OpenDocument (ods*, odp*)</dd>
           <dt>Pictures</dt><dd>JPG, PNG, WebP, GIF, SVG, HEIC, TIFF, BMP, AVIF</dd>
           <dt>Writing and code</dt><dd>Markdown, Jupyter notebooks, LaTeX, Typst, reStructuredText, AsciiDoc, Org mode, Djot, manual pages, Perl POD</dd>
           <dt>Wikis</dt><dd>MediaWiki, DokuWiki, Jira, Textile, Creole, Vimwiki, TWiki, TikiWiki, Muse, txt2tags</dd>
           <dt>Publishing and references</dt><dd>DocBook, JATS, BITS, OPML, BibTeX, RIS, CSL JSON, EndNote XML</dd>
         </dl>
+        <p>* These need one more part, a 57 MB download. DocDrip asks first, when you choose such a file.</p>
       </details>
     </div>
   </section>

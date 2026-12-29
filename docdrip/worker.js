@@ -1,10 +1,10 @@
 // Converts documents on the visitor's device. Pandoc reads and writes every format except PDF:
 // Typst writes PDFs, and PDF.js reads the text out of them.
 import { zip } from './zip.js';
-import { Problem, forget, getPandoc, getPdf, getTypst, openPdf, prepare } from './engine.js';
+import { Problem, forget, getPandoc, getPdf, getOffice, getTypst, officeSize, openPdf, prepare, runOffice } from './engine.js';
 import { cleanFile, cleanJpeg } from './clean.js';
 import { changePdf, countPages, joinPdf, pdfToPictures, pictureTo } from './pictures.js';
-import { PICTURES } from './formats.js';
+import { NEWER, PICTURES } from './formats.js';
 import { makeSearchable, readPage, untangle } from './scans.js';
 import { toSlides } from './slides.js';
 import { findTables, readCsv, saveTables, writeCsv } from './tables.js';
@@ -286,6 +286,13 @@ async function searchable(file, from, report) {
 }
 
 async function convertDocument(file, from, to, report) {
+  if (NEWER[from]) {
+    // LibreOffice keeps the design in these. Any other kind is made from the newer file, like every document.
+    const straight = to === 'pdf' || to === NEWER[from] || (from === 'doc' && (to === 'odt' || to === 'rtf'));
+    const blob = await runOffice(file, from, straight ? to : NEWER[from], report);
+    if (straight) return { blob: new Blob([blob], { type: WRITERS[to]?.type ?? (to === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf') }), ext: to };
+    [file, from] = [new File([blob], file.name), NEWER[from]];
+  }
   const sheet = to === 'csv' || to === 'xlsx';
   // A CSV that becomes a spreadsheet goes straight there, so that every space in it stays.
   if (sheet && (from === 'csv' || from === 'tsv')) {
@@ -358,6 +365,9 @@ self.onmessage = ({ data }) => {
     try {
       if (data.type === 'prepare') {
         self.postMessage({ id: data.id, kept: await prepare(report) });
+      } else if (data.type === 'office') { // how much is still to download, or the download itself
+        if (data.get) await getOffice(report);
+        self.postMessage({ id: data.id, size: await officeSize() });
       } else if (data.type === 'count') {
         self.postMessage({ id: data.id, pages: await countPages(data.file, report) });
       } else if (data.type === 'join') {

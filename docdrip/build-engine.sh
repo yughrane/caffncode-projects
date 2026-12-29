@@ -2,12 +2,13 @@
 # Rebuilds docdrip/engine/1 from published packages. Run it from docdrip/, only to update a version.
 # After an update, use a new folder number here, in engine.js and in vercel.json, because browsers keep the old one.
 set -e
-OUT="$PWD/engine/1"; WORK=$(mktemp -d); mkdir -p "$OUT"
+HERE="$PWD"; OUT="$PWD/engine/1"; WORK=$(mktemp -d); mkdir -p "$OUT"
 cd "$WORK"
 npm init -y >/dev/null
 npm i --silent --ignore-scripts pandoc-wasm@1.2.0 @bjorn3/browser_wasi_shim @myriaddreamin/typst-ts-web-compiler@0.7.0 pdfjs-dist@6.5.438 esbuild@0.25.12 \
   @cantoo/pdf-lib@2.11.1 libheif-js@1.23.7 utif@3.1.0 pako@1.0.11 \
-  tesseract.js-core@7.0.0 @tesseract.js-data/eng@1.0.0 @tesseract.js-data/hin@1.0.0
+  tesseract.js-core@7.0.0 @tesseract.js-data/eng@1.0.0 @tesseract.js-data/hin@1.0.0 \
+  @matbee/libreoffice-converter@2.7.2
 echo "export { createPandocInstance } from 'pandoc-wasm/core';" > pandoc-entry.js
 node_modules/.bin/esbuild pandoc-entry.js --bundle --format=esm --outfile="$OUT/pandoc.js"
 # Typst asks for four tiny functions as text. DocDrip's security policy forbids running text as code, so hand it real ones.
@@ -48,6 +49,10 @@ gzip -9nc pdf-data > "$OUT/pdf-data.gz.bin"
 # Packed by hand and unpacked in the page, so the download is small on any host.
 gzip -9nc node_modules/pandoc-wasm/src/pandoc.wasm > "$OUT/pandoc.wasm.gz.bin"
 gzip -9nc node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm > "$OUT/typst.wasm.gz.bin"
+# LibreOffice reads old Office files. It is optional: DocDrip asks before it downloads this part.
+node "$HERE/build-office.cjs" node_modules/@matbee/libreoffice-converter/wasm .
+cp office.js "$OUT/office.js"
+gzip -9nc office.wasm > "$OUT/office.wasm.gz.bin"; gzip -9nc office.data > "$OUT/office.data.gz.bin"
 NOTO=https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts
 TYPST=https://raw.githubusercontent.com/typst/typst-assets/main/files/fonts
 for f in NotoSans/hinted/ttf/NotoSans-Regular.ttf NotoSans/hinted/ttf/NotoSans-Bold.ttf NotoSans/hinted/ttf/NotoSans-Italic.ttf NotoSans/hinted/ttf/NotoSans-BoldItalic.ttf \
