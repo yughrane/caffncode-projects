@@ -1,6 +1,6 @@
 // The page: the list of files and its buttons. worker.js does the converting.
 import { zip } from './zip.js';
-import { FROM, choices } from './formats.js';
+import { FROM, NEWER, choices } from './formats.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX = 50 * 1024 * 1024;
@@ -11,6 +11,7 @@ let stage = 'order'; // order, working, ready
 let nextId = 1;
 let worker = null;
 let pending = new Map();
+let extra = null;      // the bytes still to download before old Office files can be read, once known
 let stops = 0;        // how often the converter was stopped
 
 /* ── Worker ── */
@@ -149,10 +150,17 @@ function draw() {
   const done = files.filter((f) => f.state === 'done');
   $('drop').hidden = stage !== 'order';
   drawAll(joining);
+  const old = stage === 'order' && extra ? files.filter((f) => NEWER[f.from]) : [];
+  $('extra').hidden = !old.length;
+  if (old.length) {
+    const size = `${Math.round(extra / 1e6)} MB`;
+    $('extra-text').textContent = `To read ${old.length === 1 ? old[0].file.name : `${old.length} of these files`}, DocDrip needs one more part. It is a ${size} download, needed only once. Your files still stay on this device.`;
+    $('extra-actions').replaceChildren(button(`Download it (${size})`, getExtra), button(old.length === 1 ? 'Leave this file out' : 'Leave them out', () => { files = files.filter((f) => !old.includes(f)); draw(); $('file').focus(); }, true));
+  }
   $('join').hidden = stage !== 'order' || files.length < 2;
   if (stage === 'order') {
     status(files.length ? plural(files.length) : 'No files yet');
-    $('actions').replaceChildren(...(files.length ? [joining ? button('Join them', joinAll) : button(files.length === 1 ? 'Convert it' : 'Convert them', convert)] : []));
+    $('actions').replaceChildren(...(files.length && !old.length ? [joining ? button('Join them', joinAll) : button(files.length === 1 ? 'Convert it' : 'Convert them', convert)] : []));
   } else if (stage === 'working') {
     $('actions').replaceChildren(button('Stop', () => stopWorker('Stopped'), true));
   } else {
@@ -162,19 +170,45 @@ function draw() {
 }
 
 /* ── Choosing ── */
-const OLD = { doc: 'Word', xls: 'Excel', ppt: 'PowerPoint' };
-function add(list) {
+// Files with an old Office name are often something else inside, such as a web page that a bank calls .xls. Those need no extra part.
+async function insideOld(file, from) {
+  const text = new TextDecoder('latin1').decode(await file.slice(0, 4096).arrayBuffer()).replace(/^\xef\xbb\xbf|^\s+/g, '');
+  if (text.startsWith('PK')) return NEWER[from];
+  if (text.startsWith('{\\rtf')) return 'rtf';
+  if (/^<(!doctype html|html|head|body|table|meta|style|div)\b/i.test(text) && !/schemas-microsoft-com:office:spreadsheet/.test(text)) return 'html';
+  if (text.startsWith('<') || /[\0-\x08\x0e-\x1f]/.test(text)) return from;
+  return from === 'xls' ? (text.includes('\t') ? 'tsv' : 'csv') : from === 'doc' ? 'txt' : from;
+}
+// The part that reads old Office files. It is only downloaded when someone has such a file and says yes.
+async function getExtra() {
+  stage = 'working';
+  problem('');
+  draw();
+  let failed = '';
+  try { extra = (await ask({ type: 'office', get: true }, fetching)).size; } catch (e) { if (e.message !== 'Stopped') failed = e.message; }
+  if (extra) try { extra = (await ask({ type: 'office' })).size; } catch { /* the size stays as it was */ }
+  stage = 'order';
+  bar(null);
+  problem(failed);
+  draw();
+}
+async function add(list) {
   if (stage !== 'order') return;
   const refused = [];
-  for (const file of list) {
+  for (const file of [...list]) { // a copy, as the page empties the list
     const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
-    const from = Object.hasOwn(FROM, ext) ? FROM[ext] : null;
-    if (Object.hasOwn(OLD, ext)) refused.push(`${file.name} is an old ${OLD[ext]} file. Open it in ${OLD[ext]} and save it as .${ext}x first.`);
-    else if (!from) refused.push(`DocDrip can't read ${file.name}.`);
+    let from = Object.hasOwn(FROM, ext) ? FROM[ext] : null;
+    if (['doc', 'xls', 'ppt'].includes(from) && file.size) from = await insideOld(file, from);
+    const old = NEWER[from] && file.size && file.size <= MAX;
+    // Without this the browser has no threads, which the extra part runs on.
+    if (old && !self.crossOriginIsolated) { refused.push(`This browser can't read ${file.name}. Save it as .${NEWER[from]} first, or try a newer browser.`); continue; }
+    if (old && extra === null) try { extra = (await ask({ type: 'office' })).size; } catch (e) { refused.push(e.message); continue; }
+    if (!from) refused.push(`DocDrip can't read ${file.name}.`);
     else if (file.size > MAX) refused.push(`${file.name} is over 50 MB, which is too big to convert in a browser.`);
     else if (!file.size) refused.push(`${file.name} is empty.`);
     else files.push({ id: nextId++, file, from, to: from === 'pdf' ? 'docx' : from === 'heic' ? 'jpg' : 'pdf', state: 'waiting' });
   }
+  if (stage !== 'order') return;
   problem(refused.join(' '));
   draw();
 }

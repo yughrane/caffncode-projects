@@ -8,10 +8,14 @@ const ENDINGS = {
   mediawiki: 'wiki mediawiki', dokuwiki: 'dokuwiki', jira: 'jira', textile: 'textile', creole: 'creole', vimwiki: 'vimwiki', twiki: 'twiki', tikiwiki: 'tiki tikiwiki', muse: 'muse', t2t: 't2t',
   man: '1 2 3 4 5 6 7 8 man', mdoc: 'mdoc', pod: 'pod', opml: 'opml', docbook: 'dbk docbook', jats: 'jats', xml: 'xml', json: 'json',
   bibtex: 'bib bibtex', ris: 'ris',
+  doc: 'doc dot', xls: 'xls xlt', ods: 'ods ots', ppt: 'ppt pps pot', odp: 'odp otp',
   jpg: 'jpg jpeg', png: 'png', webp: 'webp', gif: 'gif', svg: 'svg', heic: 'heic heif', tiff: 'tif tiff', bmp: 'bmp', avif: 'avif',
 };
 export const FROM = Object.fromEntries(Object.entries(ENDINGS).flatMap(([kind, endings]) => endings.split(' ').map((ending) => [ending, kind])));
 export const PICTURES = ['jpg', 'png', 'webp', 'gif', 'svg', 'heic', 'tiff', 'bmp', 'avif'];
+
+// Kinds that need the optional part, and the newer kind each one becomes on the way to any other.
+export const NEWER = { doc: 'docx', xls: 'xlsx', ods: 'xlsx', ppt: 'pptx', odp: 'pptx' };
 
 const DOCUMENTS = [['pdf', 'PDF'], ['docx', 'Word'], ['md', 'Markdown'], ['html', 'Web page'], ['epub', 'EPUB'], ['odt', 'OpenDocument'], ['rtf', 'Rich text'], ['txt', 'Plain text']];
 const OFFICE = [['pptx', 'PowerPoint'], ['xlsx', 'Excel (tables only)'], ['csv', 'CSV (tables only)']];
@@ -26,6 +30,6 @@ const CHANGES = [SEARCH, ['pick', 'Only some pages'], ['split', 'One PDF per pag
 export function choices(from) {
   const groups = PICTURES.includes(from) ? [['Change to', [['pdf', 'PDF'], ['jpg', 'JPG'], ['png', 'PNG']]], ['The words in it', [SEARCH, ...DOCUMENTS.slice(1), ...OFFICE.slice(1)]], ['Same file', ['jpg', 'png', 'webp'].includes(from) ? [CLEAN] : []]]
     : from === 'pdf' ? [['Documents', DOCUMENTS], ['Pictures', [['jpg', 'Pictures (JPG)'], ['png', 'Pictures (PNG)']]], ['Same file', CHANGES], ['Slides', OFFICE.slice(0, 1)], ['Wikis, code and publishing', SOURCES]]
-      : [['Documents', DOCUMENTS], ['Same file', from === 'docx' || from === 'odt' ? [CLEAN] : []], ['Slides and tables', OFFICE], ['Wikis, code and publishing', SOURCES]];
+      : [['Documents', DOCUMENTS], ['Same file', from === 'docx' || from === 'odt' ? [CLEAN] : []], ['Slides and tables', NEWER[from] === 'xlsx' ? OFFICE.map(([key, text]) => [key, text.replace(' (tables only)', '')]) : OFFICE], ['Wikis, code and publishing', SOURCES]];
   return groups.map(([name, list]) => [name, list.filter(([key]) => key !== from)]).filter(([, list]) => list.length);
 }

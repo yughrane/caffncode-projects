@@ -115,8 +115,8 @@ test('works with no connection once it is ready', async ({ page, context }) => {
 test('explains files it cannot use, and carries on with the rest', async ({ page }) => {
   await open(page);
   const file = (name, text) => ({ name, mimeType: '', buffer: Buffer.from(text) });
-  await page.locator('#file').setInputFiles([file('old.doc', 'x'), file('song.mp3', 'x'), file('none.txt', ''), file('broken.docx', 'not a zip'), file('broken.pdf', 'nope'), md(), md()]);
-  await expect(page.locator('#problem')).toHaveText("old.doc is an old Word file. Open it in Word and save it as .docx first. DocDrip can't read song.mp3. none.txt is empty.");
+  await page.locator('#file').setInputFiles([file('song.mp3', 'x'), file('none.txt', ''), file('broken.docx', 'not a zip'), file('broken.pdf', 'nope'), md(), md()]);
+  await expect(page.locator('#problem')).toHaveText("DocDrip can't read song.mp3. none.txt is empty.");
   await expect(page.locator('#files li')).toHaveCount(4);
   await page.getByRole('button', { name: 'Convert them' }).click();
   await expect(page.locator('#total')).toHaveText('2 of 4 files ready', { timeout: 60_000 });
@@ -163,7 +163,7 @@ test('can be stopped before the converter has started', async ({ page }) => {
 
 test('knows the real size of each engine file, and credits CaffnCode', async ({ page }) => {
   const sizes = [...(await readFile(root + 'engine.js', 'utf8')).matchAll(/'([\w.-]+)': (\d+)/g)];
-  expect(sizes).toHaveLength(23);
+  expect(sizes).toHaveLength(26);
   for (const [, name, size] of sizes) expect((await stat(`${root}engine/1/${name}`)).size, name).toBe(+size);
   await open(page);
   await expect(page.locator('footer .cc-credit')).toHaveAttribute('href', 'https://verification.caffncode.com/?site=docdrip.caffncode.com');
@@ -407,4 +407,47 @@ test('makes a scan searchable, with the words where they stand', async ({ page }
   expect(text.note).toContain('Text only'); // the words are in the file now, so nothing is read from the picture
   expect(text.data.toString()).toContain('Rental agreement');
   expect((await convert(page, typed('a.pdf', made.data), 'Searchable PDF')).note).toContain('searched already');
+});
+
+test('asks before it gets the part for old Office files, and gets it only once', async ({ page }) => {
+  const errors = await open(page), got = () => requests.filter((r) => r.path.includes('/engine/1/office')).length;
+  await page.locator('#file').setInputFiles([{ name: 'letter.doc', mimeType: '', buffer: await readFile(sample('letter.doc')) }, md()]);
+  await expect(page.locator('#extra-text')).toHaveText('To read letter.doc, DocDrip needs one more part. It is a 57 MB download, needed only once. Your files still stay on this device.');
+  await expect(page.getByRole('button', { name: 'Convert' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Leave this file out' }).click();
+  await expect(page.locator('#files li')).toHaveCount(1);
+  await expect(page.locator('#extra')).toBeHidden();
+  await page.getByRole('button', { name: 'Remove trip-notes.md' }).click();
+  expect(got()).toBe(0);
+
+  await page.locator('#file').setInputFiles(sample('letter.doc'));
+  await page.getByRole('button', { name: 'Download it (57 MB)' }).click();
+  await expect(page.getByRole('button', { name: 'Convert it' })).toBeVisible({ timeout: 60_000 });
+  expect(got()).toBe(3);
+  await page.getByRole('button', { name: 'Remove letter.doc' }).click();
+  // Ready now, also after a new visit.
+  await page.reload();
+  const word = await convert(page, sample('letter.doc'), 'Word');
+  expect([word.name, word.note]).toEqual(['letter.docx', 'Was letter.doc']);
+  expect(Object.keys(await inside(word.data))).toContain('word/document.xml');
+  const pdf = await convert(page, sample('letter.doc'), 'PDF');
+  expect(pdf.data.subarray(0, 5).toString()).toBe('%PDF-');
+  expect((await convert(page, sample('letter.doc'), 'Markdown')).data.toString()).toContain('**this is bold**');
+  const sheet = await convert(page, sample('b.xls'), 'Excel');
+  expect(Object.keys(await inside(sheet.data))).toContain('xl/workbook.xml');
+  expect((await convert(page, sample('b.xls'), 'CSV')).data.toString()).toContain('Bean');
+  const slides = await convert(page, sample('slides.ppt'), 'PowerPoint');
+  expect(Object.keys(await inside(slides.data))).toContain('ppt/presentation.xml');
+  expect((await convert(page, sample('slides.ppt'), 'PDF')).name).toBe('slides.pdf');
+  expect((await convert(page, { name: 'bad.doc', mimeType: '', buffer: Buffer.from('\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1\0\0\0', 'latin1') }, 'PDF')).note).toMatch(/^This file could not be/);
+  expect(errors).toEqual([]);
+});
+
+test('reads files that only have an old Office name, without the extra part', async ({ page }) => {
+  await open(page);
+  for (const [name, text, word] of [['bank.xls', '<html><body><table><tr><td>Date</td><td>Sum</td></tr><tr><td>1 May</td><td>250</td></tr></table></body></html>', '1 May,250'], ['list.xls', 'Date\tSum\n1 May\t250\n', '1 May,250']]) {
+    expect((await convert(page, { name, mimeType: '', buffer: Buffer.from(text) }, 'CSV (tables only)')).data.toString(), name).toContain(word);
+  }
+  expect((await convert(page, { name: 'note.doc', mimeType: '', buffer: Buffer.from('{\\rtf1 Hello there}') }, 'Plain text')).data.toString()).toContain('Hello there');
+  expect(requests.filter((r) => /engine.*office/.test(r.path))).toEqual([]);
 });

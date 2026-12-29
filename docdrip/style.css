@@ -36,6 +36,7 @@ h1 em{font:italic 400 1.1em/1 'Instrument Serif',Georgia,serif;letter-spacing:-.
 .btn:disabled{opacity:.55;cursor:default;transform:none}
 
 .problem{padding:12px 14px;border:2px solid #9c2f14;color:#7d230d;background:#fbe9df;overflow-wrap:anywhere}
+.extra{display:flex;flex-direction:column;gap:14px;padding:16px;border:2px solid var(--espresso);background:var(--foam);overflow-wrap:anywhere}
 ul{list-style:none}
 ul:empty{display:none}
 li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:14px 0;border-bottom:2px dotted var(--caramel)}

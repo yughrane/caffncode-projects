@@ -36,7 +36,17 @@ Tesseract, by Google and contributors, with Leptonica by Dan Bloomberg. Apache L
   Language files for English and Hindi: tessdata_best, https://github.com/tesseract-ocr/tessdata_best, Apache License 2.0
   With it come libjpeg, libpng, libtiff, libwebp, giflib and zlib, each under its own free licence.
 
+LibreOffice, by The Document Foundation and contributors. Mozilla Public License 2.0. An optional part, for old Office files.
+  Source: https://git.libreoffice.org/core
+  Browser version: @matbee/libreoffice-converter 2.7.2, https://github.com/matbeedotcom/libreoffice-document-converter
+  Changed here: windows, icons and some fonts are left out, and it starts with less memory. docdrip/build-office.cjs in
+  https://github.com/yughrane/caffncode-projects makes every change.
+  Licence: https://www.mozilla.org/MPL/2.0/
+  With it come other free libraries, listed at https://www.libreoffice.org/about-us/licenses/
+
 Fonts
+  Liberation, by Red Hat, and Carlito, by Łukasz Dziedzic. SIL Open Font License 1.1.
+  Caladea, by Carolina Giovagnoli and Andrés Torresi. Apache License 2.0.
   Noto Sans and Noto Sans Devanagari, by The Noto Project Authors. SIL Open Font License 1.1.
     Source: https://github.com/notofonts/notofonts.github.io
   New Computer Modern Math, by Antonis Tsolomitis. GUST Font License.
