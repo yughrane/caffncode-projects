@@ -7,6 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>"/>
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>"/>
   <script src="/vendor/supabase-2.121.0.js"></script>
+  <script src="/vendor/qrcode-generator-2.0.4.js" defer></script>
   <link rel="stylesheet" href="/fonts/fonts.css"/>
   <style>
     *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
@@ -129,6 +130,8 @@
     /* ── ROOM HEADER ── */
     .room-header{background:var(--espresso);color:var(--cream);padding:1.2rem 1.5rem;margin:-2.5rem -2rem 1.8rem;position:relative;overflow:hidden}
     .room-header::before{content:'';position:absolute;top:0;left:0;right:0;height:4px;background:repeating-linear-gradient(90deg,var(--caramel) 0,var(--caramel) 6px,rgba(255,255,255,0.15) 6px,rgba(255,255,255,0.15) 9px)}
+    /* The guest's room has a Leave button above the header, so the header must not cover it. */
+    #screen-guest .room-header{margin-top:0}
     .room-code-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     .room-label{font-size:0.58rem;text-transform:uppercase;letter-spacing:0.15em;color:var(--steam);margin-bottom:3px}
     .room-code{font-family:'Inter Tight', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-weight:900;font-size:2.2rem;letter-spacing:0.15em;color:var(--caramel)}
@@ -139,6 +142,16 @@
     @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(200,121,65,.5)}50%{box-shadow:0 0 0 5px rgba(200,121,65,0)}}
     .copy-btn{margin-left:auto;background:rgba(255,255,255,0.08);border:1.5px solid rgba(255,255,255,0.2);color:var(--cream);font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:0.62rem;text-transform:uppercase;letter-spacing:0.08em;padding:6px 12px;cursor:pointer;transition:all 0.12s;white-space:nowrap}
     .copy-btn:hover{background:var(--caramel);border-color:var(--caramel)}
+
+    /* ── ROOM LINK ── */
+    .share{display:flex;align-items:center;gap:1.2rem;background:var(--foam);border:2px solid var(--espresso);box-shadow:4px 4px 0 var(--latte);padding:1rem;margin-bottom:1.4rem}
+    .share-qr{flex:none;width:132px;height:132px;background:#fff;border:2px solid var(--espresso)}
+    .share-qr svg{display:block;width:100%;height:100%}
+    .share-text{flex:1;min-width:0}
+    .share-title{font-family:'Inter Tight', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-weight:800;font-size:1rem;letter-spacing:-0.02em;margin-bottom:0.3rem}
+    .share-sub{font-size:0.75rem;color:var(--mocha);line-height:1.6;margin-bottom:0.8rem}
+    .share-btns{display:flex;gap:10px;flex-wrap:wrap}
+    .share-btns [hidden]{display:none}
 
     /* ── DROP ZONE ── */
     .drop-zone{border:2.5px dashed var(--latte);background:var(--foam);padding:2.5rem 1.5rem;text-align:center;cursor:pointer;transition:all 0.15s;margin-bottom:1.4rem;position:relative;overflow:hidden}
@@ -193,6 +206,8 @@
       .screen{padding:1.5rem 1rem}
       .room-header{margin:-1.5rem -1rem 1.5rem;padding:1rem}
       .room-code{font-size:1.6rem}
+      .share{gap:0.9rem;padding:0.8rem}
+      .share-qr{width:116px;height:116px}
     }
 
     footer {
@@ -244,7 +259,7 @@ footer a:hover { text-decoration: underline; }
 <div class="screen active" id="screen-landing">
   <div class="eyebrow">Temporary file transfer</div>
   <h1 class="page-title">Your browser is<br><span>the pendrive</span></h1>
-  <p class="page-sub">Create a room, drop your files, share the code. Access them on any device. No account, no install. Files vanish when the room expires.</p>
+  <p class="page-sub">Create a room, drop your files, share the link or code. Access them on any device. No account, no install. Files vanish when the room expires.</p>
 
   <div class="warning-box">
     <div class="warning-box-header">
@@ -363,6 +378,18 @@ footer a:hover { text-decoration: underline; }
     </div>
   </div>
 
+  <div class="share">
+    <div class="share-qr" id="room-qr" role="img" aria-label="QR code that opens this room"></div>
+    <div class="share-text">
+      <div class="share-title">Scan to join</div>
+      <p class="share-sub">Point a phone camera at the code, or send the link. Anyone who has either can download the files.</p>
+      <div class="share-btns">
+        <button class="btn-primary" onclick="copyLink(state.roomCode)">Copy link</button>
+        <button class="btn-secondary" id="share-btn" onclick="shareLink(state.roomCode)" hidden>Share</button>
+      </div>
+    </div>
+  </div>
+
   <div class="drop-zone" id="drop-zone"
     ondragover="event.preventDefault();this.classList.add('dragging')"
     ondragleave="this.classList.remove('dragging')"
@@ -386,7 +413,7 @@ footer a:hover { text-decoration: underline; }
 
 <!-- ── SCREEN: GUEST ROOM ── -->
 <div class="screen" id="screen-guest">
-  <button class="back-btn" onclick="showScreen('screen-landing')">← Leave room</button>
+  <button class="back-btn" onclick="leaveRoom()">← Leave room</button>
 
   <div class="room-header">
     <div class="room-code-row">
@@ -394,10 +421,10 @@ footer a:hover { text-decoration: underline; }
         <div class="room-label">Connected to room</div>
         <div class="room-code" id="guest-code">CAFF-0000</div>
       </div>
-      <button class="copy-btn" onclick="copyGuestCode()">📋 Copy code</button>
+      <button class="copy-btn" onclick="copyLink(state.guestRoom?.roomCode)">🔗 Copy link</button>
     </div>
     <div class="room-pills">
-      <span class="room-pill live"><span class="pulse"></span> Connected</span>
+      <span class="room-pill live"><span class="pulse"></span> <span id="guest-status">Connected</span></span>
       <span class="room-pill">Guest · read only</span>
       <span class="room-pill" id="guest-expiry-pill">-</span>
     </div>
@@ -406,9 +433,7 @@ footer a:hover { text-decoration: underline; }
     </div>
   </div>
 
-  <div id="guest-empty" style="display:none;padding:2rem 0;text-align:center;color:var(--steam);font-size:0.75rem">
-    No files in this room yet.<br>Ask the host to upload some.
-  </div>
+  <div id="guest-empty" style="display:none;padding:2rem 0;text-align:center;color:var(--steam);font-size:0.75rem"></div>
 
   <div id="guest-files-wrap" style="display:none">
     <div class="section-tag">Available files</div>
@@ -547,6 +572,7 @@ async function createRoom(){
     const hostBtn = document.getElementById('host-portal-btn');
     if(hostBtn) hostBtn.style.display = 'inline-flex';
 
+    drawRoomQr(state.roomCode);
     showScreen('screen-room');
     showToast('☕ Room ' + state.roomCode + ' is live!');
 
@@ -603,6 +629,7 @@ async function fetchAndJoin(code){
     };
 
     state.guestRoom = roomData;
+    document.getElementById('guest-status').textContent = 'Connected';
 
     document.getElementById('guest-code').textContent = roomData.roomCode;
     startTimer(expiresAtUnix, 'guest-expiry-pill');
@@ -613,12 +640,97 @@ async function fetchAndJoin(code){
     showToast('✅ Joined room ' + roomData.roomCode);
 
   } catch(err){
-    if(errBox){ errBox.textContent='⚠ '+err.message; errBox.classList.add('show'); }
-    else showToast('⚠ ' + err.message);
+    // The code may have come from a link or the first screen, so show the reason next to the code box.
+    document.getElementById('join-code-input').value = code;
+    showScreen('screen-join');
+    errBox.textContent = '⚠ ' + err.message;
+    errBox.classList.add('show');
   } finally {
     if(btn){ btn.disabled=false; btn.innerHTML='Join Room ↗'; }
   }
 }
+
+/* ══════════════════════════════════
+   ROOM LINK + QR CODE
+══════════════════════════════════ */
+// The code sits after the #, a part of the address that browsers never send to a server.
+function roomLink(code){ return location.origin + location.pathname + '#' + code; }
+
+function drawRoomQr(code){
+  const qr = qrcode(0, 'M');
+  qr.addData(roomLink(code));
+  qr.make();
+  document.getElementById('room-qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 8 });
+  document.getElementById('share-btn').hidden = !navigator.share;
+}
+
+async function copyLink(code){
+  try {
+    await navigator.clipboard.writeText(roomLink(code));
+    showToast('🔗 Room link copied!');
+  } catch {
+    showToast('⚠ Could not copy the link. Share the code ' + code + ' instead.');
+  }
+}
+
+function shareLink(code){
+  // Closing the share sheet also rejects, and needs no message.
+  navigator.share({ title: 'ClipDrop room ' + code, url: roomLink(code) }).catch(() => {});
+}
+
+function joinFromLink(){
+  const [, start, end] = location.hash.toUpperCase().match(/^#([A-Z0-9]{4})-?([A-Z0-9]{4})$/) || [];
+  if(start) fetchAndJoin(start + '-' + end);
+}
+window.addEventListener('DOMContentLoaded', joinFromLink);
+window.addEventListener('hashchange', joinFromLink);
+
+function leaveRoom(){
+  state.guestRoom = null;
+  clearInterval(state.timerInterval);
+  if(location.hash) history.replaceState(null, '', location.pathname + location.search);
+  showScreen('screen-landing');
+}
+
+/* ══════════════════════════════════
+   LIVE FILE LIST (GUEST)
+══════════════════════════════════ */
+const REFRESH_MS = 4000;
+let refreshing = false;
+
+async function refreshGuestRoom(){
+  const room = state.guestRoom;
+  const watching = document.getElementById('screen-guest').classList.contains('active');
+  if(!room || room.closed || !watching || document.hidden || refreshing) return;
+  refreshing = true;
+  try {
+    const { data, error } = await sb.rpc('clipdrop_get_room', { p_code: room.roomCode });
+    if(state.guestRoom !== room) return; // left, or joined another room, while waiting
+    const status = document.getElementById('guest-status');
+    if(error){ status.textContent = 'Reconnecting…'; return; }
+    if(!data){
+      room.closed = true;
+      room.files  = [];
+      status.textContent = 'Closed';
+      clearInterval(state.timerInterval);
+      document.getElementById('guest-expiry-pill').textContent = 'Room closed';
+      renderGuestFiles([]);
+      return;
+    }
+    status.textContent = 'Connected';
+    const files = data.files || [];
+    if(JSON.stringify(files) === JSON.stringify(room.files)) return;
+    const had   = new Set(room.files.map(f => f.fileName));
+    const added = files.filter(f => !had.has(f.fileName));
+    room.files  = files;
+    renderGuestFiles(files);
+    if(added.length) showToast('📥 ' + (added.length === 1 ? added[0].fileName + ' was added' : added.length + ' files were added'));
+  } finally {
+    refreshing = false;
+  }
+}
+setInterval(refreshGuestRoom, REFRESH_MS);
+document.addEventListener('visibilitychange', refreshGuestRoom);
 
 /* ══════════════════════════════════
    HOST PORTAL ACCESS
@@ -664,6 +776,7 @@ function openHostPortal() {
     document.getElementById('size-pill').textContent    = 'Max ' + SIZE_LABELS[state.guestRoom.maxSize];
     
     renderHostFiles();
+    drawRoomQr(roomCode);
     showScreen('screen-room');
     showToast('✅ Switched to host mode');
   }
@@ -791,6 +904,9 @@ function renderGuestFiles(files){
   if(!files.length){
     wrap.style.display  = 'none';
     empty.style.display = 'block';
+    empty.innerHTML = state.guestRoom.closed
+      ? 'This room has closed, and its files are gone.'
+      : 'No files in this room yet.<br>They will appear here as soon as the host adds them.';
     return;
   }
 
@@ -930,12 +1046,6 @@ function closeRoom(){
 function copyCode(){
   navigator.clipboard?.writeText(state.roomCode).catch(()=>{});
   showToast('📋 ' + state.roomCode + ' copied!');
-}
-
-function copyGuestCode(){
-  const code = state.guestRoom?.roomCode || document.getElementById('guest-code').textContent;
-  navigator.clipboard?.writeText(code).catch(()=>{});
-  showToast('📋 ' + code + ' copied!');
 }
 
 function startTimer(expiresAt, pillId){
