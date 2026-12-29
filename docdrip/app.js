@@ -4,7 +4,7 @@ import { FROM, choices } from './formats.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX = 50 * 1024 * 1024;
-const label = (f) => choices(f.from).flatMap(([, list]) => list).find(([key]) => key === f.to && !['clean', 'pick', 'split', 'right', 'left', 'over'].includes(key))?.[1].replace(/ \(.*/, '') ?? f.name.split('.').pop().toUpperCase();
+const label = (f) => choices(f.from).flatMap(([, list]) => list).find(([key]) => key === f.to && !['clean', 'search', 'pick', 'split', 'right', 'left', 'over'].includes(key))?.[1].replace(/ \(.*/, '') ?? f.name.split('.').pop().toUpperCase();
 
 let files = [];      // { id, file, from, to, pages, count, state: 'waiting' | 'working' | 'done' | 'failed', note, name, blob, url }
 let stage = 'order'; // order, working, ready
@@ -186,6 +186,7 @@ addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.re
 $('joined').onchange = draw;
 
 /* ── Converting ── */
+const reading = ({ page, pages }) => status(pages > 1 ? `Reading page ${page} of ${pages}` : 'Reading the words');
 const fetching = ({ loaded, total }) => { status(`Getting the converter, ${Math.round(loaded / 1e6)} of ${Math.round(total / 1e6)} MB. Only needed once.`); bar(loaded / total); };
 
 // Several files as one PDF. If one can't be used, the order comes back, so it can be taken out.
@@ -197,7 +198,7 @@ async function joinAll() {
   const count = () => { status(`Joining ${plural(files.length)}`); bar(null); };
   count();
   try {
-    const out = await ask({ type: 'join', files: files.map(({ file, from }) => ({ file, from })) }, (p) => (p.loaded < p.total ? fetching(p) : count()));
+    const out = await ask({ type: 'join', files: files.map(({ file, from }) => ({ file, from })) }, (p) => (p.page ? reading(p) : p.loaded < p.total ? fetching(p) : count()));
     const name = files[0].file.name.replace(/\.[^.]+$/, '') + out.suffix + '.pdf';
     files = [{ id: nextId++, file: files[0].file, from: 'pdf', to: 'pdf', state: 'done', name, note: out.note, blob: out.blob, url: URL.createObjectURL(out.blob) }];
     stage = 'ready';
@@ -229,7 +230,7 @@ async function convert() {
     draw();
     tell();
     try {
-      const out = await ask({ type: 'convert', file: f.file, from: f.from, to: f.to, pages: wanted.get(f) }, (p) => (p.loaded < p.total ? fetching(p) : tell()));
+      const out = await ask({ type: 'convert', file: f.file, from: f.from, to: f.to, pages: wanted.get(f) }, (p) => (p.page ? reading(p) : p.loaded < p.total ? fetching(p) : tell()));
       f.blob = out.blob;
       f.url = URL.createObjectURL(out.blob);
       f.note = out.note || `Was ${f.file.name}`;

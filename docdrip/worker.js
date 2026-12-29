@@ -1,10 +1,11 @@
 // Converts documents on the visitor's device. Pandoc reads and writes every format except PDF:
 // Typst writes PDFs, and PDF.js reads the text out of them.
 import { zip } from './zip.js';
-import { Problem, forget, getPandoc, getTypst, openPdf, prepare } from './engine.js';
+import { Problem, forget, getPandoc, getPdf, getTypst, openPdf, prepare } from './engine.js';
 import { cleanFile, cleanJpeg } from './clean.js';
 import { changePdf, countPages, joinPdf, pdfToPictures, pictureTo } from './pictures.js';
 import { PICTURES } from './formats.js';
+import { makeSearchable, readPage, untangle } from './scans.js';
 import { toSlides } from './slides.js';
 import { findTables, readCsv, saveTables, writeCsv } from './tables.js';
 
@@ -21,12 +22,48 @@ const readText = (text) => text.replace(/\r\n?/g, '\n').split(/\n\s*\n/).filter(
   t: 'Para', c: p.replace(/^\n+|\s+$/g, '').split('\n').flatMap((line, i) => (i ? [{ t: 'LineBreak' }, ...words(line)] : words(line))),
 }));
 
+// The words of a page that has no letters of its own, only a picture of them. Gives null if it has letters.
+async function readScan(page, pages, report) {
+  const items = (await page.getTextContent()).items;
+  const letters = items.reduce((sum, { str = '' }) => sum + str.replace(/[^\p{L}\p{N}]/gu, '').length, 0);
+  // Scanners sometimes print a page number or a date on the scan, so a few letters on a big picture don't count.
+  if (letters > 40 || (letters && !(await mostlyPicture(page)))) return null;
+  report({ page: page.pageNumber, pages });
+  return readPage(page, report);
+}
+async function mostlyPicture(page) {
+  const { OPS } = await getPdf(), { fnArray, argsArray } = await page.getOperatorList(), { width, height } = page.getViewport({ scale: 1 });
+  // How much one unit of the drawing covers changes as the page draws. A picture is one unit by one.
+  let unit = 1, covered = 0;
+  const kept = [];
+  fnArray.forEach((op, i) => {
+    if (op === OPS.save) kept.push(unit);
+    else if (op === OPS.restore) unit = kept.pop() ?? 1;
+    else if (op === OPS.transform) { const [a, b, c, d] = argsArray[i]; unit *= Math.abs(a * d - b * c); }
+    else if ([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject].includes(op)) covered += unit;
+  });
+  return covered > width * height * 0.5;
+}
+
+function tableOf(rows) {
+  const none = ['', [], []], row = (cells) => [none, cells.map((text) => [none, { t: 'AlignDefault' }, 1, 1, [{ t: 'Plain', c: words(text) }]])];
+  return { t: 'Table', c: [none, [null, []], rows[0].map(() => [{ t: 'AlignDefault' }, { t: 'ColWidthDefault' }]), [none, [row(rows[0])]], [[none, 0, [], rows.slice(1).map(row)]], [none, []]] };
+}
+
 async function readPdf(bytes, report) {
   const pdf = await openPdf(bytes, report);
   const lines = [];
+  let scanned = false;
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
     let line = null;
+    const seen = await readScan(page, pdf.numPages, report);
+    if (seen?.length) {
+      scanned = true;
+      for (const { text, height, first, rows, words: [{ from }] } of untangle(seen)) lines.push({ text, height, first, rows, y: from[1], page: n });
+      page.cleanup();
+      continue;
+    }
     for (const item of (await page.getTextContent()).items) {
       if (item.str === undefined) continue;
       const y = item.transform[5], height = item.height || Math.abs(item.transform[3]);
@@ -37,7 +74,7 @@ async function readPdf(bytes, report) {
     page.cleanup();
   }
   await pdf.loadingTask.destroy();
-  if (!lines.length) throw new Problem('This PDF holds no text. It may be a scan, which DocDrip cannot read.');
+  if (!lines.length) throw new Problem('DocDrip found no words in this file.');
 
   // Body text is the size that most letters have. Clearly larger lines are headings.
   const count = new Map();
@@ -46,9 +83,11 @@ async function readPdf(bytes, report) {
   const blocks = [];
   let last = null;
   for (const l of lines) {
+    if (l.rows) { blocks.push(tableOf(l.rows)); last = null; continue; }
     const level = l.height > body * 1.6 ? 1 : l.height > body * 1.2 ? 2 : 0;
     const gap = last ? last.y - l.y : 0;
-    const starts = !last || level !== last.level || gap > l.height * 1.9 || gap < 0 || /^\s*([•▪◦‣–]|\d+[.)])\s/.test(l.text);
+    const listed = /^\s*([•▪◦‣–]|\d+[.)])\s/.test(l.text);
+    const starts = !last || level !== last.level || (l.first !== undefined ? l.first || listed : gap > l.height * 1.9 || gap < 0 || listed);
     // A paragraph can run on over a page break.
     const runsOn = last && l.page !== last.page && !level && !last.level && !/[.!?:”"]\s*$/.test(last.text);
     if (starts && !runsOn) blocks.push({ level, text: l.text });
@@ -58,7 +97,7 @@ async function readPdf(bytes, report) {
     }
     last = { ...l, level };
   }
-  return blocks.map((b) => (b.level ? { t: 'Header', c: [b.level, ['', [], []], words(b.text)] } : { t: 'Para', c: words(b.text) }));
+  return { scanned, blocks: blocks.map((b) => (b.t ? b : b.level ? { t: 'Header', c: [b.level, ['', [], []], words(b.text)] } : { t: 'Para', c: words(b.text) })) };
 }
 
 // Pandoc's own names, where they differ from DocDrip's.
@@ -96,10 +135,16 @@ function lookInside(from, text) {
 }
 const VERSION = [1, 23, 1];
 
+const pageOf = async (file, from, report) => new Uint8Array(await (await pictureTo(file, from, 'pdf', report)).blob.arrayBuffer());
+
 // Every document becomes Pandoc's own tree first, so one set of rules covers all formats.
 async function read(file, from, report) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (from === 'pdf') return { doc: { 'pandoc-api-version': VERSION, meta: {}, blocks: await readPdf(bytes, report) }, media: {} };
+  if (from === 'pdf' || PICTURES.includes(from)) {
+    // A picture becomes a page first, so photos and scans are read in the same way.
+    const { blocks, scanned } = await readPdf(from === 'pdf' ? bytes : await pageOf(file, from, report), report);
+    return { doc: { 'pandoc-api-version': VERSION, meta: {}, blocks }, media: {}, scanned };
+  }
   if (from === 'txt') return { doc: { 'pandoc-api-version': VERSION, meta: {}, blocks: readText(decode(bytes)) }, media: {} };
   const engine = await getPandoc(report);
   let content = file;
@@ -179,6 +224,7 @@ const WRITERS = {
   fb2: { type: 'application/x-fictionbook+xml' },
   fodt: { type: 'application/vnd.oasis.opendocument.text-flat-xml' },
 };
+const READ_NOTE = 'Read from a picture, so check names and numbers.';
 const SOURCE_NOTES = {
   pdf: 'Text only, as it came from a PDF.',
   xlsx: 'Cell values only, without colours, charts or number formats.',
@@ -217,10 +263,26 @@ const CHANGES = ['split', 'pick', 'right', 'left', 'over'];
 
 async function convert({ file, from, to, pages }, report) {
   if (to === 'clean') return cleanFile(file, from, report);
-  if (PICTURES.includes(from)) return pictureTo(file, from, to, report);
+  if (to === 'search') return searchable(file, from, report);
+  if (PICTURES.includes(from) && (to === 'pdf' || PICTURES.includes(to))) return pictureTo(file, from, to, report);
   if (from === 'pdf' && CHANGES.includes(to)) return changePdf(file, to, pages, report);
   if (from === 'pdf' && PICTURES.includes(to)) return pdfToPictures(file, to, report);
   return convertDocument(file, from, to, report);
+}
+
+async function searchable(file, from, report) {
+  const bytes = from === 'pdf' ? new Uint8Array(await file.arrayBuffer()) : await pageOf(file, from, report);
+  const { blob, found, total } = await makeSearchable(bytes.slice(), async () => {
+    const pdf = await openPdf(bytes, report), pages = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      pages.push(await readScan(page, pdf.numPages, report));
+      page.cleanup();
+    }
+    await pdf.loadingTask.destroy();
+    return pages;
+  }, report);
+  return { blob, ext: 'pdf', suffix: '-searchable', note: `Looks the same, with words you can search and copy${total > 1 ? ` (read on ${found} of ${total} pages)` : ''}.` };
 }
 
 async function convertDocument(file, from, to, report) {
@@ -233,14 +295,14 @@ async function convertDocument(file, from, to, report) {
   const source = await read(file, from, report);
   if (sheet) {
     const made = await saveTables(findTables(source.doc.blocks), to);
-    return { ...made, note: [SOURCE_NOTES[from] ?? 'Tables only, without the rest of the document.', made.note].filter(Boolean).join(' ') };
+    return { ...made, note: [source.scanned && READ_NOTE, SOURCE_NOTES[from] ?? 'Tables only, without the rest of the document.', made.note].filter(Boolean).join(' ') };
   }
   const usable = (path) => Object.hasOwn(source.media, path) && (to !== 'pdf' || PDF_PICTURES.test(path));
   let { doc, lost, letter } = tidy(source.doc, usable);
   const engine = await getPandoc(report);
   const title = file.name.replace(/\.[^.]+$/, '');
   const explain = (...more) => [
-    SOURCE_NOTES[from],
+    source.scanned ? READ_NOTE : SOURCE_NOTES[from],
     lost && (lost === 1 ? '1 picture could not be included.' : `${lost} pictures could not be included.`),
     ...more,
   ].filter(Boolean).join(' ');

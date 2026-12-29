@@ -11,9 +11,10 @@ const SIZES = {
   'pdf.js': 537769, 'pdf.worker.js': 1327591,
   'pdf-data.gz.bin': 1566776, 'pdf-tools.js': 614304,
   'tiff.js': 85593, 'heic.js': 133768, 'heic.wasm.gz.bin': 491219,
+  'reader.js': 148825, 'reader.wasm.gz.bin': 1058113, 'eng.traineddata.gz.bin': 2944699, 'hin.traineddata.gz.bin': 1388845,
 };
 const all = Object.keys(SIZES);
-const PARTS = { pandoc: all.slice(0, 2), typst: all.slice(2, 12), pdf: all.slice(12, 14), pdfData: all.slice(14, 15), pdfTools: all.slice(15, 16), tiff: all.slice(16, 17), heic: all.slice(17) };
+const PARTS = { pandoc: all.slice(0, 2), typst: all.slice(2, 12), pdf: all.slice(12, 14), pdfData: all.slice(14, 15), pdfTools: all.slice(15, 16), tiff: all.slice(16, 17), heic: all.slice(17, 19), reader: all.slice(19) };
 const FONTS = PARTS.typst.filter((name) => /\.[ot]tf\./.test(name));
 
 export class Problem extends Error {} // a message meant for the visitor
@@ -52,9 +53,9 @@ async function unpack(name, loose) {
   return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
 
-let pandoc, typst, pdfjs, pdfData, pdfTools, tiff, heic;
+let pandoc, typst, pdfjs, pdfData, pdfTools, tiff, heic, reader;
 // After a crash the engine's memory can't be trusted, so the next file starts a new one.
-export function forget() { pandoc = typst = heic = null; }
+export function forget() { pandoc = typst = heic = reader = null; }
 export async function prepare(report) { return !(await download(all, report)).size; }
 // One of the engine's scripts that needs nothing else.
 async function script(part, report) {
@@ -127,4 +128,13 @@ export async function getHeic(report) {
   const engine = start({ wasmBinary: await unpack('heic.wasm.gz.bin', loose) });
   await engine.ready;
   return (heic = engine);
+}
+// Tesseract, which reads the words in pictures, with English and Hindi.
+export async function getReader(report) {
+  if (reader) return reader;
+  const loose = await download(PARTS.reader, report);
+  const { default: start } = await import(ENGINE + 'reader.js');
+  const engine = await start({ wasmBinary: await unpack('reader.wasm.gz.bin', loose), print() {}, printErr() {} });
+  for (const language of ['eng', 'hin']) engine.FS.writeFile(`${language}.traineddata`, await unpack(`${language}.traineddata.gz.bin`, loose));
+  return (reader = { engine, font: engine.FS.readFile('/pdf.ttf') });
 }
