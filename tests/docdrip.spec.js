@@ -451,3 +451,16 @@ test('reads files that only have an old Office name, without the extra part', as
   expect((await convert(page, { name: 'note.doc', mimeType: '', buffer: Buffer.from('{\\rtf1 Hello there}') }, 'Plain text')).data.toString()).toContain('Hello there');
   expect(requests.filter((r) => /engine.*office/.test(r.path))).toEqual([]);
 });
+
+test('points people with pictures to PicBrew', async ({ page }) => {
+  const errors = await open(page);
+  await page.locator('#file').setInputFiles(md());
+  await expect(page.locator('#files li')).toHaveCount(1);
+  await expect(page.locator('#picbrew')).toBeHidden();
+  await page.locator('#file').setInputFiles(sample('photo.jpg'));
+  await expect(page.locator('#picbrew')).toContainText('Looking for PicBrew?');
+  await expect(page.getByRole('link', { name: 'Open PicBrew' })).toHaveAttribute('href', 'https://picbrew.caffncode.com/#from-docdrip');
+  await page.getByRole('button', { name: 'Remove photo.jpg' }).click();
+  await expect(page.locator('#picbrew')).toBeHidden();
+  expect(errors).toEqual([]);
+});
