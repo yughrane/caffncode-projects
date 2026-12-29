@@ -12,14 +12,25 @@
       "permanent": true
     },
     {
-      "source": "/docdrip/:path*",
+      "source": "/docdrip",
       "has": [
         {
           "type": "host",
           "value": "projects.caffncode.com"
         }
       ],
-      "destination": "https://docdrip.caffncode.com/:path*",
+      "destination": "https://docdrip.caffncode.com/",
+      "permanent": false
+    },
+    {
+      "source": "/docdrip/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "projects.caffncode.com"
+        }
+      ],
+      "destination": "https://docdrip.caffncode.com/$1",
       "permanent": false
     }
   ],

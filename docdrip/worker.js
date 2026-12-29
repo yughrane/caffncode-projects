@@ -1,81 +1,9 @@
 // Converts documents on the visitor's device. Pandoc reads and writes every format except PDF:
 // Typst writes PDFs, and PDF.js reads the text out of them.
 import { zip } from './zip.js';
-
-const CACHE = 'docdrip-1'; // the same name as in sw.js
-const ENGINE = new URL('engine/1/', self.location.href).href;
-// Download sizes in bytes. A test checks them.
-const SIZES = {
-  'pandoc.js': 56355, 'pandoc.wasm.gz.bin': 16858163,
-  'typst.js': 60082, 'typst.wasm.gz.bin': 10767645,
-  'NotoSans-Regular.ttf.gz.bin': 314321, 'NotoSans-Bold.ttf.gz.bin': 321094, 'NotoSans-Italic.ttf.gz.bin': 324288, 'NotoSans-BoldItalic.ttf.gz.bin': 330058,
-  'NotoSansDevanagari-Regular.ttf.gz.bin': 101760, 'NotoSansDevanagari-Bold.ttf.gz.bin': 105148,
-  'DejaVuSansMono.ttf.gz.bin': 203057, 'NewCMMath-Regular.otf.gz.bin': 863150,
-  'pdf.js': 537769, 'pdf.worker.js': 1327591,
-};
-const all = Object.keys(SIZES);
-const PARTS = { pandoc: all.slice(0, 2), typst: all.slice(2, 12), pdf: all.slice(12) };
-const FONTS = PARTS.typst.filter((name) => /\.[ot]tf\./.test(name));
-
-class Problem extends Error {} // a message meant for the visitor
-
-/* ── The engine's files ── */
-const openCache = () => caches.open(CACHE).catch(() => null);
-
-// Downloads what is missing and keeps it. Returns the files that the browser refused to keep.
-async function download(names, report) {
-  const cache = await openCache(), loose = new Map(), missing = [];
-  for (const name of names) if (!(await cache?.match(ENGINE + name))) missing.push(name);
-  const total = missing.reduce((sum, name) => sum + SIZES[name], 0);
-  let loaded = 0, told = 0;
-  for (const name of missing) {
-    let blob;
-    try {
-      const response = await fetch(ENGINE + name);
-      if (!response.ok) throw new Error();
-      const chunks = [], reader = response.body.getReader();
-      for (let step; !(step = await reader.read()).done;) {
-        chunks.push(step.value);
-        loaded += step.value.length;
-        if (loaded - told > 250000) { told = loaded; report({ loaded: Math.min(loaded, total - 1), total }); }
-      }
-      blob = new Blob(chunks, { type: name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
-    } catch {
-      throw new Problem('The converter did not finish downloading. Check your connection and try again.');
-    }
-    try { await cache.put(ENGINE + name, new Response(blob)); } catch { loose.set(name, blob); }
-  }
-  if (total) report({ loaded: total, total });
-  return loose;
-}
-async function unpack(name, loose) {
-  const blob = loose.get(name) || await (await (await openCache()).match(ENGINE + name)).blob();
-  return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-}
-
-let pandoc, typst, pdfjs;
-async function getPandoc(report) {
-  if (pandoc) return pandoc;
-  const loose = await download(PARTS.pandoc, report);
-  const { createPandocInstance } = await import(ENGINE + 'pandoc.js');
-  return (pandoc = await createPandocInstance(await unpack('pandoc.wasm.gz.bin', loose)));
-}
-async function getTypst(report) {
-  if (typst) return typst;
-  const loose = await download(PARTS.typst, report);
-  const { default: init, TypstCompilerBuilder } = await import(ENGINE + 'typst.js');
-  await init({ module_or_path: await unpack('typst.wasm.gz.bin', loose) });
-  const builder = new TypstCompilerBuilder();
-  builder.set_dummy_access_model();
-  for (const font of FONTS) await builder.add_raw_font(await unpack(font, loose));
-  return (typst = await builder.build());
-}
-async function getPdf(report) {
-  if (pdfjs) return pdfjs;
-  await download(PARTS.pdf, report);
-  self.pdfjsWorker = await import(ENGINE + 'pdf.worker.js'); // run it here, not in a worker of its own
-  return (pdfjs = await import(ENGINE + 'pdf.js'));
-}
+import { Problem, forget, getPandoc, getTypst, openPdf, prepare } from './engine.js';
+import { cleanFile, cleanJpeg } from './clean.js';
+import { changePdf, countPages, joinPdf, pdfToPictures, pictureTo } from './pictures.js';
 
 /* ── Reading ── */
 const words = (text) => text.split(/[^\S\u00a0]+/).filter(Boolean).flatMap((word, i) => (i ? [{ t: 'Space' }, { t: 'Str', c: word }] : [{ t: 'Str', c: word }]));
@@ -91,13 +19,7 @@ const readText = (text) => text.replace(/\r\n?/g, '\n').split(/\n\s*\n/).filter(
 }));
 
 async function readPdf(bytes, report) {
-  const { getDocument } = await getPdf(report);
-  let pdf;
-  try {
-    pdf = await getDocument({ data: bytes, useSystemFonts: false, disableFontFace: true, isEvalSupported: false }).promise;
-  } catch (e) {
-    throw new Problem(e?.name === 'PasswordException' ? 'This PDF has a password. Save a copy without one first.' : 'This PDF looks damaged, so it could not be read.');
-  }
+  const pdf = await openPdf(bytes, report);
   const lines = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
@@ -155,6 +77,10 @@ async function read(file, from, report) {
     const name = `picture-${renamed.size + 1}${path.match(/\.\w+$/)?.[0].toLowerCase() ?? ''}`;
     renamed.set(path, name);
     media[name] = blob;
+    // Word and LibreOffice ignore the camera's note on which way up a photo is, so Typst must not see it.
+    if ((from === 'docx' || from === 'odt') && /\.jpe?g$/.test(name)) {
+      try { media[name] = new Blob([cleanJpeg(new Uint8Array(await blob.arrayBuffer()), false).bytes]); } catch { /* keep it as it is */ }
+    }
   }
   const doc = JSON.parse(out.stdout, (key, node) => {
     if (node?.t === 'Image') node.c[2][0] = renamed.get(node.c[2][0].replace(/^\.\//, '')) ?? node.c[2][0];
@@ -191,7 +117,18 @@ const WRITERS = {
   txt: { to: 'plain', type: 'text/plain' },
 };
 
-async function convert({ file, from, to }, report) {
+const CHANGES = ['split', 'pick', 'right', 'left', 'over'];
+const PICTURES = ['jpg', 'png', 'webp', 'gif', 'svg', 'heic', 'tiff', 'bmp', 'avif'];
+
+async function convert({ file, from, to, pages }, report) {
+  if (to === 'clean') return cleanFile(file, from, report);
+  if (PICTURES.includes(from)) return pictureTo(file, from, to, report);
+  if (from === 'pdf' && CHANGES.includes(to)) return changePdf(file, to, pages, report);
+  if (from === 'pdf' && PICTURES.includes(to)) return pdfToPictures(file, to, report);
+  return convertDocument(file, from, to, report);
+}
+
+async function convertDocument(file, from, to, report) {
   const source = await read(file, from, report);
   const usable = (path) => Object.hasOwn(source.media, path) && (to !== 'pdf' || PDF_PICTURES.test(path));
   let { doc, lost, letter } = tidy(source.doc, usable);
@@ -249,13 +186,16 @@ self.onmessage = ({ data }) => {
   queue = queue.then(async () => {
     try {
       if (data.type === 'prepare') {
-        const loose = await download(all, report);
-        self.postMessage({ id: data.id, kept: !loose.size });
+        self.postMessage({ id: data.id, kept: await prepare(report) });
+      } else if (data.type === 'count') {
+        self.postMessage({ id: data.id, pages: await countPages(data.file, report) });
+      } else if (data.type === 'join') {
+        const toPdf = async (file, from) => (await convertDocument(file, from, 'pdf', report)).blob;
+        self.postMessage({ id: data.id, ...(await joinPdf(data.files, PICTURES, toPdf, report)) });
       } else self.postMessage({ id: data.id, ...(await convert(data, report)) });
     } catch (e) {
-      // After a crash the engine's memory can't be trusted, so the next document starts a new one.
-      if (!(e instanceof Problem)) { console.warn(e); pandoc = typst = null; }
-      self.postMessage({ id: data.id, error: e instanceof Problem ? e.message : 'This document could not be converted. It may be damaged, or too big for this device.' });
+      if (!(e instanceof Problem)) { console.warn(e); forget(); }
+      self.postMessage({ id: data.id, error: e instanceof Problem ? e.message : 'This file could not be converted. It may be damaged, or too big for this device.' });
     }
   });
 };

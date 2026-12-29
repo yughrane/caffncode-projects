@@ -3,7 +3,7 @@ DocDrip is made of these open-source projects. Each keeps its own licence.
 Pandoc 3.14, by John MacFarlane and contributors. GNU GPL, version 2 or later.
   Source: https://github.com/jgm/pandoc
   Browser version: pandoc-wasm 1.2.0, https://github.com/pandoc/pandoc-wasm
-  DocDrip's own converter code (worker.js), which runs with Pandoc, is offered under the same licence.
+  DocDrip's own converter code (worker.js and the files it loads), which runs with Pandoc, is offered under the same licence.
   Licence: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
 browser_wasi_shim, by bjorn3. MIT or Apache License 2.0.
@@ -15,6 +15,20 @@ Typst and typst.ts 0.7.0, by the Typst project developers and Myriad-Dreamin. Ap
 
 PDF.js 6.5.438, by Mozilla and contributors. Apache License 2.0.
   Source: https://github.com/mozilla/pdf.js
+  With it come Adobe's letter tables (BSD licence), the Foxit fonts (BSD licence), Liberation Sans (SIL Open Font License 1.1),
+  OpenJPEG (BSD licence), PDFium's JBIG2 reader (BSD licence), qcms (MIT licence) and a colour profile by Clinton Ingram (CC0 1.0).
+
+pdf-lib 2.11.1, by Andrew Dillon, Cantoo Scribe and contributors. MIT licence.
+  Source: https://github.com/cantoo-scribe/pdf-lib
+
+libheif 1.23, by Dirk Farin and contributors, with libde265. GNU LGPL, version 3 or later.
+  Source: https://github.com/strukturag/libheif and https://github.com/strukturag/libde265
+  Browser version, unchanged here (engine/1/heic.js and heic.wasm.gz.bin): libheif-js 1.23.7, https://github.com/catdad-experiments/libheif-js
+  To use another version, replace those two files. docdrip/build-engine.sh shows how they are made.
+  Licence: https://www.gnu.org/licenses/lgpl-3.0.html
+
+UTIF 3.1.0, by Photopea, and pako 1.0.11. MIT licence (pako: also zlib licence).
+  Source: https://github.com/photopea/UTIF.js and https://github.com/nodeca/pako
 
 Fonts
   Noto Sans and Noto Sans Devanagari, by The Noto Project Authors. SIL Open Font License 1.1.

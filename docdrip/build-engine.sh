@@ -1,11 +1,12 @@
 #!/bin/sh
 # Rebuilds docdrip/engine/1 from published packages. Run it from docdrip/, only to update a version.
-# After an update, use a new folder number here, in worker.js and in vercel.json, because browsers keep the old one.
+# After an update, use a new folder number here, in engine.js and in vercel.json, because browsers keep the old one.
 set -e
 OUT="$PWD/engine/1"; WORK=$(mktemp -d); mkdir -p "$OUT"
 cd "$WORK"
 npm init -y >/dev/null
-npm i --silent --ignore-scripts pandoc-wasm@1.2.0 @bjorn3/browser_wasi_shim @myriaddreamin/typst-ts-web-compiler@0.7.0 pdfjs-dist@6.5.438 esbuild@0.25.12
+npm i --silent --ignore-scripts pandoc-wasm@1.2.0 @bjorn3/browser_wasi_shim @myriaddreamin/typst-ts-web-compiler@0.7.0 pdfjs-dist@6.5.438 esbuild@0.25.12 \
+  @cantoo/pdf-lib@2.11.1 libheif-js@1.23.7 utif@3.1.0 pako@1.0.11
 echo "export { createPandocInstance } from 'pandoc-wasm/core';" > pandoc-entry.js
 node_modules/.bin/esbuild pandoc-entry.js --bundle --format=esm --outfile="$OUT/pandoc.js"
 # Typst asks for four tiny functions as text. DocDrip's security policy forbids running text as code, so hand it real ones.
@@ -22,6 +23,22 @@ function fixedFunction(text) {
 JS
 cp node_modules/pdfjs-dist/legacy/build/pdf.min.mjs "$OUT/pdf.js"
 cp node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs "$OUT/pdf.worker.js"
+cp node_modules/@cantoo/pdf-lib/dist/pdf-lib.esm.min.js "$OUT/pdf-tools.js"
+echo "export { default } from 'utif';" > tiff-entry.js
+node_modules/.bin/esbuild tiff-entry.js --bundle --minify --format=esm --outfile="$OUT/tiff.js"
+# libheif stays a separate, unchanged file inside its wrapper, as its licence (LGPL) asks.
+echo "export { default } from './node_modules/libheif-js/libheif-wasm/libheif.js';" > heic-entry.js
+node_modules/.bin/esbuild heic-entry.js --bundle --platform=browser --format=esm --external:fs --external:path --external:crypto --external:ws --outfile="$OUT/heic.js"
+gzip -9nc node_modules/libheif-js/libheif-wasm/libheif.wasm > "$OUT/heic.wasm.gz.bin"
+# What PDF.js needs to draw pages: letter tables, the standard fonts, and readers for scanned pictures.
+# One file: the length of the list (4 bytes), the list (name: [start, length]), then the files.
+node -e '
+const fs = require("fs"), base = "node_modules/pdfjs-dist/", list = {}, parts = []; let at = 0;
+for (const [folder, wanted] of [["cmaps", /bcmap$/], ["standard_fonts", /(pfb|ttf)$/], ["wasm", /^(jbig2|openjpeg|qcms_bg)\.wasm$/], ["iccs", /icc$/]])
+  for (const name of fs.readdirSync(base + folder).sort()) if (wanted.test(name)) { const data = fs.readFileSync(base + folder + "/" + name); list[name] = [at, data.length]; parts.push(data); at += data.length; }
+const head = Buffer.from(JSON.stringify(list)), size = Buffer.alloc(4); size.writeUInt32LE(head.length);
+fs.writeFileSync("pdf-data", Buffer.concat([size, head, ...parts]));'
+gzip -9nc pdf-data > "$OUT/pdf-data.gz.bin"
 # Packed by hand and unpacked in the page, so the download is small on any host.
 gzip -9nc node_modules/pandoc-wasm/src/pandoc.wasm > "$OUT/pandoc.wasm.gz.bin"
 gzip -9nc node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm > "$OUT/typst.wasm.gz.bin"
